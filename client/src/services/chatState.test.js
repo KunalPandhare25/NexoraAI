@@ -78,3 +78,13 @@ test("edited branches inherit the earlier path without replacing the original", 
     ["prompt-1", "reply-1", "prompt-2"],
   );
 });
+
+test("an older regenerated response stays beside its prompt without changing stored history", () => {
+  const later = { id: "later", role: "user" };
+  const first = { ...originalReply, versionGroupId: userPrompt.id };
+  const alternative = { ...first, id: "v2", version: 2 };
+  const history = [userPrompt, first, later, alternative];
+  assert.deepEqual(getMessagesWithSelectedVersions(history), [userPrompt, alternative, later]);
+  assert.equal(history.at(-1), alternative);
+  assert.deepEqual(getMessagesForBranch(history, "another-guest"), []);
+});

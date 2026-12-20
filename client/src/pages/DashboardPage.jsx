@@ -45,6 +45,7 @@ import {
   getMessagesForBranch,
   getMessagesWithSelectedVersions,
   getResponseVersions,
+  orderTurns,
 } from "../services/chatState.js";
 
 const CodeBlock = lazy(() => import("../components/chat/CodeBlock.jsx"));
@@ -101,7 +102,7 @@ const DashboardPage = () => {
   const { notify } = useToast();
   const storedMessages = activeConversation?.messages || [];
   const branchIds = getConversationBranchIds(storedMessages);
-  const messages = getMessagesForBranch(storedMessages, activeBranchId);
+  const messages = getMessagesForBranch(orderTurns(storedMessages), activeBranchId);
   const conversationMessages = getMessagesWithSelectedVersions(
     messages,
     selectedVersions,
@@ -264,7 +265,7 @@ const DashboardPage = () => {
     if (autoScrollRef.current && streamingMessage?.conversationId === activeConversation?.id) {
       bottomRef.current?.scrollIntoView?.({ behavior: "auto", block: "end" });
     }
-  }, [streamingMessage?.content, activeConversation?.id]);
+  }, [streamingMessage?.content, streamingMessage?.conversationId, activeConversation?.id]);
 
   useEffect(() => {
     const textarea = composerRef.current;
@@ -296,6 +297,7 @@ const DashboardPage = () => {
       role: "assistant",
       content: "",
       status: "pending",
+      ...(!request.persistent ? { parentMessageId: request.userMessage?.id || request.parentMessageId } : {}),
       ...(request.branchId ? { branchId: request.branchId } : {}),
       ...(request.versionGroupId
         ? { versionGroupId: request.versionGroupId }
@@ -465,10 +467,20 @@ const DashboardPage = () => {
       };
 
       if (activeRequest.persistent) {
+        const prefix = activeRequest.parentMessageId
+          ? conversationMessages.slice(0, conversationMessages.findIndex(
+              m => m.id === activeRequest.parentMessageId,
+            ))
+          : conversationMessages;
+        activeRequest.selectedResponseIds ??= prefix
+          .filter(m => m.role === "assistant" && m.versionGroupId && m.status === "complete")
+          .slice(-12)
+          .map(m => m.id);
         await aiApi.streamAuthenticatedChat(
             {
               conversationId: activeRequest.conversationId,
               requestId: activeRequest.requestId,
+              selectedResponseIds: activeRequest.selectedResponseIds,
               content: activeRequest.content,
               ...(activeRequest.selectedReference &&
               activeRequest.action !== "regenerate"
@@ -480,7 +492,7 @@ const DashboardPage = () => {
               ...(activeRequest.parentMessageId
                 ? { parentMessageId: activeRequest.parentMessageId }
                 : {}),
-              ...(activeRequest.branchId
+              ...(activeRequest.action !== "regenerate" && activeRequest.branchId
                 ? { branchId: activeRequest.branchId }
                 : {}),
             },
@@ -494,11 +506,7 @@ const DashboardPage = () => {
       }
 
       if (!mountedRef.current) return;
-      if (controller.signal.aborted) {
-        clearStreamState();
-        clearRequestState();
-        return;
-      }
+      controller.signal.throwIfAborted();
       if (
         activeRequest.persistent &&
         (!authRef.current.isAuthenticated ||
@@ -600,7 +608,7 @@ const DashboardPage = () => {
       if (requestCancelled) {
         if (requestController.stopRequested && mountedRef.current) {
           const partialMessage = streamingMessageRef.current;
-          ensureEditedUserMessage(partialMessage?.parentMessageId);
+          if (partialMessage?.parentMessageId) ensureEditedUserMessage(partialMessage.parentMessageId);
           if (partialMessage?.content?.trim()) {
             appendLocalMessage(activeRequest.conversationId, {
               ...partialMessage,
@@ -693,7 +701,7 @@ const DashboardPage = () => {
       isAuthenticated && activeConversation?.source !== "guest";
     const guestMessages = persistent
       ? null
-      : buildGuestContext(messages, content, quotedReference);
+      : buildGuestContext(conversationMessages, content, quotedReference);
     if (!persistent && !guestMessages) {
       setComposerError(
         "This message is too large to send with the current guest context.",
@@ -715,6 +723,7 @@ const DashboardPage = () => {
       selectedReference: quotedReference,
       guestMessages,
       action: "send",
+      ...(!persistent ? { versionGroupId: userMessage.id } : {}),
       branchId: activeBranchId,
       messageAdded: false,
       persistent,
@@ -835,11 +844,11 @@ const DashboardPage = () => {
 
     const persistent =
       isAuthenticated && activeConversation?.source !== "guest";
-    const promptIndex = messages.findIndex(({ id }) => id === prompt.id);
+    const promptIndex = conversationMessages.findIndex(({ id }) => id === prompt.id);
     const guestMessages = persistent
       ? null
       : buildGuestContext(
-          messages.slice(0, promptIndex),
+          conversationMessages.slice(0, promptIndex),
           prompt.content,
           prompt.selectedReference,
         );
@@ -849,6 +858,10 @@ const DashboardPage = () => {
     }
 
     const versions = getResponseVersions(message, messages);
+    if (!persistent && versions.length >= 5) {
+      setComposerError("This response has reached its version limit.");
+      return;
+    }
     const versionGroupId = message.versionGroupId || message.id;
     void executeRequest({
       conversationId: activeConversation?.id,
@@ -857,7 +870,7 @@ const DashboardPage = () => {
       guestMessages,
       action: "regenerate",
       parentMessageId: prompt.id,
-      branchId: activeBranchId,
+      branchId: prompt.branchId,
       versionGroupId,
       nextVersion: versions.length + 1,
       messageAdded: true,
@@ -888,12 +901,16 @@ const DashboardPage = () => {
 
     const persistent =
       isAuthenticated && activeConversation?.source !== "guest";
+    if (!persistent && branchIds.length >= 20) {
+      setComposerError("This conversation has reached its branch limit.");
+      return;
+    }
     const branchId = crypto.randomUUID();
-    const messageIndex = messages.findIndex(({ id }) => id === message.id);
+    const messageIndex = conversationMessages.findIndex(({ id }) => id === message.id);
     const guestMessages = persistent
       ? null
       : buildGuestContext(
-          messages.slice(0, messageIndex),
+          conversationMessages.slice(0, messageIndex),
           content,
           message.selectedReference,
         );
@@ -919,6 +936,7 @@ const DashboardPage = () => {
       selectedReference: message.selectedReference,
       guestMessages,
       action: "edit",
+      ...(!persistent ? { versionGroupId: userMessage.id } : {}),
       parentMessageId: message.id,
       branchId,
       messageAdded: persistent,

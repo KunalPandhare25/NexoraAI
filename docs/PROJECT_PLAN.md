@@ -17,7 +17,7 @@
 | AI integration | Google Gemini Developer API via `@google/genai`; stable `gemini-3.6-flash` model |
 | Deployment | AWS and Vercel |
 
-Database, AI, and deployment integrations are planned and are not enabled in the initial scaffold.
+MongoDB and Gemini integrations are implemented. Deployment remains unconfigured.
 
 ## Development roadmap
 
@@ -32,3 +32,23 @@ Database, AI, and deployment integrations are planned and are not enabled in the
 ## Initial scope boundaries
 
 The initial scaffold did not implement authentication, connect to MongoDB, call Gemini, or deploy services. Secrets must be supplied through local environment configuration and must never be committed.
+
+## Phase 9 recovery ? 2026-12-20
+
+The chat workspace supports streamed replies, cancellation, retry, persisted
+partial responses, regeneration and nested edits. Guest limits match the
+server limits of five versions per prompt and twenty branches per chat.
+The client and streaming API share branch traversal and turn ordering.
+The API validates selected answers against the owned branch history, excludes
+sibling branches and sends one completed answer per version group.
+A failed stream with partial text now leaves its prompt eligible for retry.
+
+All 50 backend and 20 frontend tests passed, including simulated history
+reload, invalid selections, unauthorized access, interruption and cleanup.
+Frontend lint and production build passed. Vite warned about a main chunk
+over 500 kB. Edge guest checks with simulated SSE confirmed stop, partial
+text retention, regeneration, version navigation and clearing on refresh.
+
+Branch and version selections reset on reload. The recovery did not migrate
+historical records. Authenticated browser use, real database reload and live
+Gemini generation remain unverified.

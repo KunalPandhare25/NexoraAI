@@ -333,6 +333,7 @@ export const createGeminiService = ({
           selectedReference: input.selectedReference,
           parentMessageId: input.parentMessageId,
           branchId: input.branchId,
+          selectedResponseIds: input.selectedResponseIds,
         },
       );
       onStarted?.({

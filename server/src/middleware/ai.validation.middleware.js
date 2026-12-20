@@ -131,6 +131,11 @@ export const authenticatedStreamChatValidators = [
     .optional()
     .matches(/^[\da-f]{24}$/i)
     .withMessage("Invalid parent message ID."),
+  body("selectedResponseIds")
+    .optional()
+    .custom(ids => Array.isArray(ids) && ids.length <= 100 &&
+      ids.every(id => typeof id === "string" && /^[a-f0-9]{24}$/.test(id)))
+    .withMessage("Invalid response selection."),
   body("branchId")
     .optional()
     .isUUID(4)

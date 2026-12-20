@@ -12,6 +12,7 @@ const matches = (record, filter) =>
       return expected.some((condition) => matches(record, condition));
     }
     const actual = record[key];
+    if (expected?.$exists !== undefined) return (actual !== undefined) === expected.$exists;
     if (expected && typeof expected === "object" && expected.$regex) {
       return new RegExp(expected.$regex, expected.$options).test(actual);
     }
@@ -1004,4 +1005,47 @@ test("message feedback is owner-scoped and toggleable", async () => {
     ),
     (error) => error.statusCode === 404,
   );
+});
+
+test("nested edits retain only their ancestors and the selected version after reload", async () => {
+  const service = createService();
+  const { id } = await service.createConversation(userA);
+  const uuid = () => crypto.randomUUID();
+  const turn = async (input, text, status = "complete") => {
+    const generationId = uuid();
+    const started = await service.startStreamingAiTurn(userA, id, { generationId, ...input });
+    await service.finishStreamingAiTurn(userA, id, {
+      generationId, text, status, ...started.metadata,
+    });
+    return started;
+  };
+  const first = await turn({ content: "one" }, "A");
+  const second = await turn({ content: "two" }, "B");
+  const late = await turn({ action: "regenerate", parentMessageId: first.userMessage.id }, "A2");
+  const contents = t => t.messages.map(m => m.content);
+  assert.deepEqual(contents(late), ["one"]);
+  const branchId = uuid();
+  const edit = await turn({ action: "edit", branchId, parentMessageId: second.userMessage.id,
+    content: "two edited" }, "C");
+  assert.deepEqual(contents(edit), ["one", "A2", "two edited"]);
+  const next = await turn({ branchId, content: "three" }, "D");
+  const nested = uuid();
+  await turn({ action: "edit", branchId: nested, parentMessageId: next.userMessage.id,
+    content: "three edited" }, "E");
+  const reloaded = await service.listMessages(userA, id);
+  const answer = reloaded.messages.find(m => m.content === "A");
+  const follow = await turn({ content: "four", branchId: nested, selectedResponseIds: [answer.id] }, "F");
+  assert.deepEqual(contents(follow), ["one", "A", "two edited", "C", "three edited", "E", "four"]);
+  for (const selectedResponseIds of [[second.metadata.assistantMessageId],
+    [answer.id, late.metadata.assistantMessageId], [first.userMessage.id]]) {
+    await assert.rejects(turn({ content: "invalid", branchId: nested, selectedResponseIds }, "bad"),
+      /Invalid response selection/);
+  }
+  await assert.rejects(turn({ content: "invalid", branchId: uuid() }, "bad"), /Branch not found/);
+  await assert.rejects(service.startStreamingAiTurn(userB, id, {
+    generationId: uuid(), branchId: nested, content: "invalid",
+  }), /Conversation not found/);
+  const interrupted = await turn({ content: "try" }, "partial", "failed");
+  const retry = await turn({ action: "regenerate", parentMessageId: interrupted.userMessage.id }, "retry");
+  assert.deepEqual(contents(retry), ["one", "A2", "two", "B", "try"]);
 });

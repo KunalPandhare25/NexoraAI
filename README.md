@@ -150,6 +150,31 @@ Authentication tests run with `npm test` from `server/`.
 
 Deployment is not configured in this phase.
 
+## Phase 9 conversation history
+
+Streaming chat supports stop, retry, regeneration, response navigation and edits
+that fork the conversation. Each prompt has up to five answers and each chat
+has up to twenty edited branches. Guests keep their history in memory.
+
+Authenticated streaming accepts optional `selectedResponseIds` containing
+completed assistant message IDs from the active history, one per prompt.
+The server checks the owned conversation and reconstructs the path through
+nested edits before selecting answers and limiting context. Regeneration
+uses the original prompt's branch and excludes subsequent turns. The client
+displays each replacement beside its prompt without rewriting stored history.
+Branch and version choices are temporary. Reloading opens the main branch
+with the latest versions. Saved branches and earlier versions remain available.
+
+### Recovery verification
+
+Run `node --test` separately in `server/` and `client/`. Phase 9 passed
+50 server tests and 20 client tests. In `client/`, `npm run lint` passed
+and `npm run build` succeeded with a warning about the 562.62 kB main chunk.
+Edge checks used local simulated events for guest streaming, stop, regeneration,
+version switching and reset on reload. Persistence and ownership tests used
+in-memory models. Live MongoDB, authenticated browser flows and live Gemini
+generation were not tested. No migration is required.
+
 ## Development roadmap
 
 See [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) for the objectives, architecture direction, and phased roadmap.

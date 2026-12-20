@@ -1,3 +1,4 @@
+import { getMessagesForBranch, getMessagesWithSelectedVersions, orderTurns } from "../../../shared/chatHistory.mjs";
 import mongoose from "mongoose";
 import {
   getAutomaticConversationTitleFields,
@@ -553,6 +554,7 @@ export const createConversationService = ({
         const contextQuery = inSession(
           MessageModel.find({
             conversationId,
+            branchId: { $exists: false },
             $or: [
               { status: "complete" },
               {
@@ -572,8 +574,7 @@ export const createConversationService = ({
           completed: false,
           userMessageId: String(userMessage._id),
           conversation: publicConversation(conversation),
-          messages: history
-            .reverse()
+          messages: getMessagesWithSelectedVersions(history.reverse().map(publicMessage))
             .map(({ role, content, selectedReference }) => ({
               role,
               content,
@@ -603,6 +604,7 @@ export const createConversationService = ({
       selectedReference,
       parentMessageId,
       branchId,
+      selectedResponseIds = [],
     },
   ) => {
     requireObjectId(conversationId);
@@ -767,7 +769,7 @@ export const createConversationService = ({
         let version;
         let effectiveBranchId;
         let assistantParentMessageId;
-        let branchBaseParent;
+
 
         if (action === "normal") {
           effectiveBranchId = branchId;
@@ -780,29 +782,6 @@ export const createConversationService = ({
               session,
             );
             if (!branchMessage) throw httpError(404, "Branch not found.");
-            const roots = await inSession(
-              MessageModel.find({
-                conversationId,
-                branchId: effectiveBranchId,
-                role: "user",
-              }),
-              session,
-            );
-            const root = roots.sort(
-              (left, right) =>
-                new Date(left.createdAt).getTime() -
-                new Date(right.createdAt).getTime(),
-            )[0];
-            if (root?.parentMessageId) {
-              branchBaseParent = await inSession(
-                MessageModel.findOne({
-                  _id: root.parentMessageId,
-                  conversationId,
-                  role: "user",
-                }),
-                session,
-              );
-            }
           }
           userMessage = await findGenerationMessage(
             conversationId,
@@ -1043,44 +1022,26 @@ export const createConversationService = ({
           MessageModel.find({ conversationId, status: "complete" }),
           session,
         );
-        const sortedRecent = recent
-          .sort((left, right) => {
-            const timeDelta =
-              new Date(left.createdAt).getTime() -
-              new Date(right.createdAt).getTime();
-            return timeDelta || String(left._id).localeCompare(String(right._id));
-          })
-          .filter((message) => {
-            if (action === "regenerate" || action === "edit") {
-              if (message.branchId && message.branchId !== parent.branchId) {
-                return false;
-              }
-              const parentTime = new Date(parent.createdAt).getTime();
-              const messageTime = new Date(message.createdAt).getTime();
-              return (
-                messageTime < parentTime ||
-                (messageTime === parentTime &&
-                  String(message._id) < String(parent._id))
-              );
-            }
-            if (!effectiveBranchId) return !message.branchId;
-            if (message.branchId === effectiveBranchId) return true;
-            const baseBranchId = branchBaseParent?.branchId;
-            if (effectiveBranchId) {
-              if (message.branchId && message.branchId !== baseBranchId) {
-                return false;
-              }
-              if (!branchBaseParent) return !message.branchId;
-              const parentTime = new Date(branchBaseParent.createdAt).getTime();
-              const messageTime = new Date(message.createdAt).getTime();
-              return (
-                messageTime < parentTime ||
-                (messageTime === parentTime &&
-                  String(message._id) < String(branchBaseParent._id))
-              );
-            }
-            return !message.branchId;
-          })
+        const history = orderTurns(recent.sort((left, right) =>
+          new Date(left.createdAt) - new Date(right.createdAt) ||
+          String(left._id).localeCompare(String(right._id))
+        ).map(publicMessage));
+        // An edit forks at its source prompt, before the new branch exists.
+        const path = getMessagesForBranch(history, parent ? parent.branchId : effectiveBranchId);
+        const end = parent ? path.findIndex(m => m.id === String(parent._id)) : path.length;
+        if (end < 0) throw httpError(404, "Parent message not found.");
+        const prefix = path.slice(0, end);
+        const answers = new Map(prefix.filter(m => m.role === "assistant" && m.versionGroupId)
+          .map(m => [m.id, m]));
+        const selected = {};
+        for (const id of selectedResponseIds) {
+          const answer = answers.get(id);
+          if (!answer || selected[answer.versionGroupId]) {
+            throw httpError(400, "Invalid response selection.");
+          }
+          selected[answer.versionGroupId] = id;
+        }
+        const sortedRecent = getMessagesWithSelectedVersions(prefix, selected)
           .slice(-AI_CONTEXT_MESSAGE_LIMIT);
         const context = sortedRecent.map((message) => ({
           role: message.role,
@@ -1181,7 +1142,7 @@ export const createConversationService = ({
               {
                 $set: {
                   status:
-                    status === "failed"
+                    status === "failed" && !normalizedText
                       ? "failed"
                       : status === "stopped" && !normalizedText
                         ? "stopped"

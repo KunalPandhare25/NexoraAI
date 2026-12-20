@@ -269,6 +269,7 @@ export const createAiController = (
               ? { parentMessageId: data.parentMessageId }
               : {}),
             ...(data.branchId ? { branchId: data.branchId } : {}),
+            ...(data.selectedResponseIds ? { selectedResponseIds: data.selectedResponseIds } : {}),
           },
           { signal, onDelta, onStarted },
         ),
