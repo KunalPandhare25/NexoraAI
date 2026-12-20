@@ -1,0 +1,1 @@
+export const SELECTED_REFERENCE_MAX_LENGTH = 2000;
