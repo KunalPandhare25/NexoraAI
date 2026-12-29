@@ -181,6 +181,8 @@ See the [CI guide](docs/testing/ci.md) for local reproduction and report handlin
 
 The separate [Docker verification workflow](docs/testing/docker-ci.md) builds Linux amd64 images, tests both backend variants with synthetic services and scans runtime and build stages. It produces reports without publishing images or granting release approval.
 
+For a portfolio walkthrough, use synthetic data and mock services in an isolated local environment. Public hosting remains on hold. The [container security assessment](docs/security/container-finalization-11-8.md) explains the remaining findings and what must pass before public access.
+
 ## Engineering challenges
 
 ### Synchronizing sidebar drag and drop
