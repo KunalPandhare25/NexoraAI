@@ -45,6 +45,10 @@ try {
   throw new Error("CLIENT_URL must be a valid HTTP or HTTPS URL.");
 }
 
+if (process.env.NODE_ENV === "production" && !clientUrl.startsWith("https://")) {
+  throw new Error("Production CLIENT_URL must use HTTPS.");
+}
+
 const mongoUri = process.env.MONGODB_URI.trim();
 
 if (!/^mongodb(\+srv)?:\/\/\S+$/i.test(mongoUri)) {

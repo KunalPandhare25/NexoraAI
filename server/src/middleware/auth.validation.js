@@ -14,6 +14,8 @@ export const allowOnlyBodyFields = (fieldSet) => (request, response, next) => {
     Array.isArray(bodyValue) ||
     Object.keys(bodyValue).some((field) => !allowedFields[fieldSet].has(field))
   ) {
+    if (bodyValue && ["role", "isActive", "sessionVersion", "passwordHash"].some(key => Object.hasOwn(bodyValue, key)))
+      request.security?.("protected_fields");
     return response.status(400).json({
       status: "error",
       message: "Request contains unsupported fields.",

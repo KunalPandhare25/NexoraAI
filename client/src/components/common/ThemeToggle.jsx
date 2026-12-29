@@ -1,7 +1,7 @@
 import { Moon, Sun } from "lucide-react";
 import useTheme from "../../hooks/useTheme.js";
 
-const ThemeToggle = ({ className = "" }) => {
+const ThemeToggle = ({ className = "", showLabel = false }) => {
   const { theme, toggleTheme } = useTheme();
   const nextTheme = theme === "light" ? "dark" : "light";
 
@@ -18,6 +18,7 @@ const ThemeToggle = ({ className = "" }) => {
       ) : (
         <Sun aria-hidden="true" size={18} />
       )}
+      {showLabel && "Switch to " + nextTheme + " theme"}
     </button>
   );
 };

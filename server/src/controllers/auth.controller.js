@@ -45,6 +45,7 @@ export const createAuthController = (authService) => ({
       password: request.body.password,
     });
 
+    request.security?.("registration", user.id);
     response.status(201).json({ status: "success", data: { user } });
   },
 
@@ -52,8 +53,9 @@ export const createAuthController = (authService) => ({
     const tokens = await authService.login({
       email: request.body.email,
       password: request.body.password,
-    });
+    }, request.security);
 
+    request.security?.("login", tokens.user.id);
     setSessionCookies(response, tokens);
     response.status(200).json({
       status: "success",
@@ -69,6 +71,7 @@ export const createAuthController = (authService) => ({
     const tokens = await authService.rotateRefreshToken(
       request.authSession,
       request.cookies[REFRESH_COOKIE_NAME],
+      request.security,
     );
 
     setSessionCookies(response, tokens);
@@ -94,6 +97,7 @@ export const createAuthController = (authService) => ({
 
   logout: async (request, response) => {
     await authService.revokeSession(request.authSession);
+    request.security?.("logout", request.authSession?.userId);
     clearSessionCookies(response);
     response.status(204).end();
   },

@@ -23,7 +23,10 @@ test("generates guest text with bounded context and SDK safety settings", async 
     { role: "user", content: "Question?" },
   ]);
 
-  assert.deepEqual(result, {
+  const { generationMetadata, ...response } = result;
+  assert.equal(generationMetadata.conversationMessageCount, 0);
+  assert.equal(generationMetadata.inputTokens, undefined);
+  assert.deepEqual(response, {
     reply: "A concise response.",
     model: "gemini-3.6-flash",
   });

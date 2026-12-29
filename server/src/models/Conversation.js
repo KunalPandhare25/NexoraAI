@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 
 const conversationSchema = new mongoose.Schema(
   {
+    excludedFromProjectMemory: { type: Boolean, default: false },
+    projectId: { type: mongoose.Schema.Types.ObjectId, ref: "Project", default: null },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -23,6 +25,8 @@ const conversationSchema = new mongoose.Schema(
       default: false,
       required: true,
     },
+    pinnedAt: { type: Date, default: null },
+    archivedAt: { type: Date, default: null },
     isArchived: {
       type: Boolean,
       default: false,
@@ -43,13 +47,24 @@ const conversationSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+conversationSchema.index({ createdAt: 1 });
+conversationSchema.index({ userId: 1, projectId: 1, isArchived: 1, lastMessageAt: -1, _id: -1 });
+conversationSchema.index({ userId: 1, projectId: 1, isArchived: 1, isPinned: -1,
+  pinnedAt: -1, lastMessageAt: -1, updatedAt: -1, _id: -1 });
+conversationSchema.index({ userId: 1, projectId: 1, isArchived: 1, archivedAt: -1, _id: -1 });
 conversationSchema.index({
   userId: 1,
   isArchived: 1,
   isPinned: -1,
+  pinnedAt: -1,
   lastMessageAt: -1,
+  updatedAt: -1,
   _id: -1,
 });
+conversationSchema.index({ userId: 1, updatedAt: -1, _id: -1 });
+conversationSchema.index({ userId: 1, isArchived: 1, updatedAt: -1, _id: -1 });
+conversationSchema.index({ userId: 1, isArchived: 1, isPinned: 1, updatedAt: -1, _id: -1 });
+conversationSchema.index({ userId: 1, isArchived: 1, archivedAt: -1, _id: -1 });
 conversationSchema.index({ userId: 1, isArchived: 1, title: 1 });
 conversationSchema.index(
   { userId: 1, guestImportId: 1 },

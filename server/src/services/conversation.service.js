@@ -1,11 +1,20 @@
+import Bookmark from "../models/Bookmark.js";
+import SharedConversation from "../models/SharedConversation.js";
 import { getMessagesForBranch, getMessagesWithSelectedVersions, orderTurns } from "../../../shared/chatHistory.mjs";
 import mongoose from "mongoose";
+import { searchOwnedChats } from "./chatSearch.js";
 import {
   getAutomaticConversationTitleFields,
   getConversationTitleSource,
 } from "../../../shared/conversationTitle.mjs";
 import { SELECTED_REFERENCE_MAX_LENGTH } from "../../../shared/chatLimits.mjs";
 import Conversation from "../models/Conversation.js";
+import { retrieveMemory } from "./projectMemory.js";
+import ProjectFile from "../models/ProjectFile.js";
+import { resolveContextOptions, validContextOptions } from "./generationMetadata.js";
+import ConversationInsight from "../models/ConversationInsight.js";
+import Project from "../models/Project.js";
+import { retrieveKnowledge } from "./knowledge/retrieval.js";
 import Message from "../models/Message.js";
 
 const OBJECT_ID_PATTERN = /^[\da-f]{24}$/i;
@@ -101,12 +110,30 @@ const sameSelectedReference = (left, right) =>
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Injected repositories may already return plain records.
+const readOnly = query => typeof query?.lean === "function" ? query.lean() : query;
+const chatFields = "projectId excludedFromProjectMemory title titleSource isPinned pinnedAt isArchived archivedAt createdAt updatedAt lastMessageAt";
+const contextFields = "conversationId role content status selectedReference branchId parentMessageId versionGroupId version createdAt";
+const messageFields = contextFields + " updatedAt feedback attachments generationMetadata memorySources sources";
+
+async function readPage(model, filter, fields, sort, page, limit) {
+  const offset = (page - 1) * limit;
+  const rows = await readOnly(model.find(filter, fields).sort(sort).skip(offset).limit(limit));
+  // An empty page past the first cannot establish the actual total.
+  const exact = rows.length < limit && (page === 1 || rows.length > 0);
+  return [rows, exact ? offset + rows.length : await model.countDocuments(filter)];
+}
+
 const publicConversation = (conversation) => ({
   id: String(conversation._id),
+  ...(conversation.projectId && { excludedFromProjectMemory: conversation.excludedFromProjectMemory === true }),
+  projectId: conversation.projectId ? String(conversation.projectId) : null,
   title: conversation.title,
   titleSource: getConversationTitleSource(conversation),
-  isPinned: conversation.isPinned,
-  isArchived: conversation.isArchived,
+  isPinned: conversation.isPinned ?? false,
+  pinnedAt: conversation.pinnedAt ?? null,
+  isArchived: conversation.isArchived === undefined ? false : conversation.isArchived,
+  archivedAt: conversation.archivedAt ?? null,
   createdAt: conversation.createdAt,
   updatedAt: conversation.updatedAt,
   lastMessageAt: conversation.lastMessageAt,
@@ -116,9 +143,19 @@ const publicMessage = (message) => ({
   id: String(message._id),
   conversationId: String(message.conversationId),
   role: message.role,
-  content: message.content,
-  status: message.status,
+  content: message.content === undefined ? "" : message.content,
+  status: message.status === undefined ? "complete" : message.status,
   feedback: message.feedback || null,
+  ...(message.role === "assistant" && message.status === "complete" && message.generationMetadata &&
+    { generationMetadata: message.generationMetadata }),
+  ...(message.role === "assistant" && message.memorySources?.length && { memorySources: message.memorySources }),
+  ...(message.role === "assistant" && message.sources?.length ? {
+    sources: message.sources.map(({ sourceKey, name, excerpt, pageNumber, section, line, chunkIndex }) =>
+      ({ sourceKey, name, excerpt, pageNumber, section, line, chunkIndex })),
+  } : {}),
+  ...(message.attachments?.length ? {
+    attachments: message.attachments.map(({ name, size, mimeType }) => ({ name, size, mimeType })),
+  } : {}),
   ...(message.selectedReference
     ? {
         selectedReference: {
@@ -139,7 +176,7 @@ const publicMessage = (message) => ({
   updatedAt: message.updatedAt,
 });
 
-const runMongoTransaction = async (operation) => {
+export const runMongoTransaction = async (operation) => {
   const session = await mongoose.startSession();
   try {
     let result;
@@ -185,7 +222,21 @@ const serviceError = (error, logger, nodeEnv) => {
   return httpError(503, "Conversation service is temporarily unavailable.");
 };
 
+// All permanent message removals share the caller's ownership check and transaction.
+export async function deleteMessages(MessageModel, BookmarkModel, conversationId, session, messageId) {
+  const options = session ? { session } : undefined;
+  await MessageModel.deleteMany({ conversationId, ...(messageId && { _id: messageId }) }, options);
+  await BookmarkModel.deleteMany({ conversationId, ...(messageId && { messageId }) }, options);
+}
+
 export const createConversationService = ({
+  retrieve = retrieveKnowledge,
+  ProjectModel = Project,
+  FileModel = ProjectFile,
+  memorySearch = retrieveMemory,
+  InsightModel = ConversationInsight,
+  ShareModel = SharedConversation,
+  BookmarkModel = Bookmark,
   ConversationModel = Conversation,
   MessageModel = Message,
   withTransaction = runMongoTransaction,
@@ -194,12 +245,51 @@ export const createConversationService = ({
 } = {}) => {
   const handleServiceError = (error) => serviceError(error, logger, nodeEnv);
 
+  const withBookmarks = async (userId, conversationId, messages) => {
+    if (!messages.length) return [];
+    const saved = await readOnly(BookmarkModel.find({
+      userId, conversationId, messageId: { $in: messages.map(message => message._id) },
+    }, "messageId"));
+    const ids = new Map(saved.map(row => [String(row.messageId), String(row._id)]));
+    return messages.map(message => ({
+      ...publicMessage(message), bookmarkId: ids.get(String(message._id)) || null,
+    }));
+  };
+
+  const ownsConversation = (userId, _id) => readOnly(ConversationModel.findOne({ _id, userId }, "_id"));
+
   const findOwnedConversation = async (userId, conversationId, session) => {
     const query = ConversationModel.findOne({
       _id: conversationId,
       userId,
     });
     return inSession(query, session);
+  };
+
+  // Private turn input only. Never put this in message data or generation metadata.
+  const projectContext = async (userId, conversation, session, query, options) => {
+    if (!conversation.projectId) return {};
+    const project = await inSession(ProjectModel.findOne(
+      { _id: conversation.projectId, userId },
+      { customInstructions: 1, instructionsEnabled: 1, memoryEnabled: 1, _id: 0 },
+    ), session);
+    if (!project) throw httpError(404, "Conversation not found.");
+    const input = { userId, projectId: conversation.projectId, query, session };
+    const contextOptions = resolveContextOptions(project, options);
+    const knowledge = contextOptions.useProjectKnowledge ? await retrieve(input) : undefined;
+    const projectInstructions = contextOptions.useProjectInstructions ? project.customInstructions.trim() : "";
+    const resolved = { knowledge, projectInstructions, contextOptions };
+    if (!contextOptions.useProjectMemory || !query?.trim()) return resolved;
+    // Reserve 12k for normalized history/request and 4k for preferences.
+    // Evidence shares the remaining 12,400 characters, documents first.
+    let remaining = 12400 - (knowledge ?? []).reduce((sum, item) => sum + item.text.length, 0);
+    const candidates = await memorySearch({ ...input, conversationId: conversation._id });
+    const memory = candidates.filter(item => {
+      if (item.text.length > remaining) return false;
+      remaining -= item.text.length;
+      return true;
+    });
+    return { ...resolved, memory, contextTruncated: memory.length < candidates.length };
   };
 
   const automaticTitleUpdates = async (
@@ -218,12 +308,12 @@ export const createConversationService = ({
     }
 
     const historyQuery = inSession(
-      MessageModel.find({ conversationId, role: "user" }),
+      MessageModel.find({ conversationId, role: "user" }, "content status"),
       session,
     );
-    const history = await historyQuery
+    const history = await readOnly(historyQuery
       .sort({ createdAt: 1, _id: 1 })
-      .limit(100);
+      .limit(100));
     const previousMessages = history
       .filter(
         (message) =>
@@ -239,17 +329,17 @@ export const createConversationService = ({
   };
 
   const loadImportedConversation = async (userId, guestImportId) => {
-    const conversation = await ConversationModel.findOne({
+    const conversation = await readOnly(ConversationModel.findOne({
       userId,
       guestImportId,
-    });
+    }, chatFields));
     if (!conversation) return null;
 
-    const messages = await MessageModel.find({
+    const messages = await readOnly(MessageModel.find({
       conversationId: conversation._id,
-    })
+    }, messageFields)
       .sort({ createdAt: 1, _id: 1 })
-      .limit(IMPORT_MAX_MESSAGES);
+      .limit(IMPORT_MAX_MESSAGES));
 
     return {
       conversation: publicConversation(conversation),
@@ -259,9 +349,9 @@ export const createConversationService = ({
   };
 
   const listMessagesForConversation = async (conversationId) =>
-    MessageModel.find({ conversationId })
+    readOnly(MessageModel.find({ conversationId }, messageFields)
       .sort({ createdAt: 1, _id: 1 })
-      .limit(IMPORT_MAX_MESSAGES);
+      .limit(IMPORT_MAX_MESSAGES));
 
   const findGenerationMessage = (conversationId, generationId, role, session) =>
     inSession(
@@ -274,7 +364,7 @@ export const createConversationService = ({
     conversationId,
     content,
     role,
-    { generationId, completeAiTurn = false } = {},
+    { generationId, completeAiTurn = false, sources, memorySources, generationMetadata } = {},
   ) => {
     requireObjectId(conversationId);
     const normalizedContent = normalizeMessageContent(content);
@@ -354,6 +444,9 @@ export const createConversationService = ({
             role,
             content: normalizedContent,
             status: "complete",
+            ...(completeAiTurn && generationMetadata && { generationMetadata }),
+            ...(completeAiTurn && memorySources?.length ? { memorySources } : {}),
+            ...(completeAiTurn && sources?.length ? { sources } : {}),
             ...(generationId ? { generationId } : {}),
           },
           session,
@@ -563,18 +656,22 @@ export const createConversationService = ({
                 status: "pending",
               },
             ],
-          }),
+          }, contextFields),
           session,
         );
-        const history = await contextQuery
+        const history = await readOnly(contextQuery
           .sort({ createdAt: -1, _id: -1 })
-          .limit(AI_CONTEXT_MESSAGE_LIMIT);
+          .limit(AI_CONTEXT_MESSAGE_LIMIT + 1));
+        const project = await projectContext(userId, conversation, session, normalizedContent);
 
         return {
           completed: false,
+          ...project,
+          contextTruncated: Boolean(project.contextTruncated || history.length > AI_CONTEXT_MESSAGE_LIMIT),
           userMessageId: String(userMessage._id),
           conversation: publicConversation(conversation),
-          messages: getMessagesWithSelectedVersions(history.reverse().map(publicMessage))
+          messages: getMessagesWithSelectedVersions(history.slice(0, AI_CONTEXT_MESSAGE_LIMIT).reverse().map(publicMessage))
+            .filter(message => message.content)
             .map(({ role, content, selectedReference }) => ({
               role,
               content,
@@ -605,14 +702,22 @@ export const createConversationService = ({
       parentMessageId,
       branchId,
       selectedResponseIds = [],
+      contextOptions,
+      attachments,
     },
   ) => {
     requireObjectId(conversationId);
     requireGenerationId(generationId);
+    if (contextOptions !== undefined && (action !== "regenerate" || !validContextOptions(contextOptions))) {
+      throw httpError(400, "Invalid context options.");
+    }
     if (!["normal", "regenerate", "edit"].includes(action)) {
       throw httpError(400, "Invalid AI stream action.");
     }
-    if (action !== "regenerate") {
+    if (action === "normal" && attachments?.length &&
+        (content === undefined || (typeof content === "string" && !content.trim()))) {
+      content = "";
+    } else if (action !== "regenerate") {
       content = normalizeMessageContent(content);
     }
     generationId = generationId.toLowerCase();
@@ -679,6 +784,8 @@ export const createConversationService = ({
             if (
               !replayUser ||
               replayUser.content !== content ||
+              replayUser.attachments?.length ||
+              attachments?.length ||
               !sameSelectedReference(
                 replayUser.selectedReference,
                 normalizedReference,
@@ -735,6 +842,8 @@ export const createConversationService = ({
             session,
           );
           if (!parent) throw httpError(404, "Parent message not found.");
+          if (parent.attachments?.length)
+            throw httpError(409, "Reattach the original files in a new message.");
           if (action === "regenerate") {
             content = parent.content;
             normalizedReference = parent.selectedReference
@@ -791,7 +900,8 @@ export const createConversationService = ({
           );
           if (
             userMessage &&
-            (userMessage.content !== content ||
+            (userMessage.attachments?.length || attachments?.length ||
+              userMessage.content !== content ||
               !sameSelectedReference(
                 userMessage.selectedReference,
                 normalizedReference,
@@ -824,6 +934,9 @@ export const createConversationService = ({
                 content,
                 status: "pending",
                 ...(effectiveBranchId ? { branchId: effectiveBranchId } : {}),
+                ...(attachments?.length ? {
+                  attachments: attachments.map(({ name, size, mimeType }) => ({ name, size, mimeType })),
+                } : {}),
                 ...(normalizedReference
                   ? { selectedReference: normalizedReference }
                   : {}),
@@ -952,22 +1065,14 @@ export const createConversationService = ({
               session,
             );
           } else {
-            const branchMessages = await inSession(
-              MessageModel.find({ conversationId, branchId }),
+            const allBranchMessages = await readOnly(inSession(
+              MessageModel.find({ conversationId }, "branchId -_id"),
               session,
-            );
-            if (branchMessages.length) {
+            ));
+            const knownBranches = new Set(allBranchMessages.map(row => row.branchId).filter(Boolean));
+            if (knownBranches.has(branchId)) {
               throw httpError(409, "Branch identifier is already in use.");
             }
-            const allBranchMessages = await inSession(
-              MessageModel.find({ conversationId }),
-              session,
-            );
-            const knownBranches = new Set(
-              allBranchMessages
-                .map((message) => message.branchId)
-                .filter(Boolean),
-            );
             if (knownBranches.size >= AI_MAX_BRANCHES) {
               throw httpError(409, "This conversation has reached its branch limit.");
             }
@@ -1018,10 +1123,10 @@ export const createConversationService = ({
 
         if (!userMessage) throw httpError(409, "AI request could not be started.");
         const assistantMessageId = new mongoose.Types.ObjectId();
-        const recent = await inSession(
-          MessageModel.find({ conversationId, status: "complete" }),
+        const recent = await readOnly(inSession(
+          MessageModel.find({ conversationId, status: "complete" }, contextFields),
           session,
-        );
+        ));
         const history = orderTurns(recent.sort((left, right) =>
           new Date(left.createdAt) - new Date(right.createdAt) ||
           String(left._id).localeCompare(String(right._id))
@@ -1030,9 +1135,13 @@ export const createConversationService = ({
         const path = getMessagesForBranch(history, parent ? parent.branchId : effectiveBranchId);
         const end = parent ? path.findIndex(m => m.id === String(parent._id)) : path.length;
         if (end < 0) throw httpError(404, "Parent message not found.");
-        const prefix = path.slice(0, end);
-        const answers = new Map(prefix.filter(m => m.role === "assistant" && m.versionGroupId)
-          .map(m => [m.id, m]));
+        const prefix = parent ? path.slice(0, end) : path;
+        const answers = new Map();
+        if (selectedResponseIds.length) {
+          for (const message of prefix) {
+            if (message.role === "assistant" && message.versionGroupId) answers.set(message.id, message);
+          }
+        }
         const selected = {};
         for (const id of selectedResponseIds) {
           const answer = answers.get(id);
@@ -1041,9 +1150,9 @@ export const createConversationService = ({
           }
           selected[answer.versionGroupId] = id;
         }
-        const sortedRecent = getMessagesWithSelectedVersions(prefix, selected)
-          .slice(-AI_CONTEXT_MESSAGE_LIMIT);
-        const context = sortedRecent.map((message) => ({
+        const selectedHistory = getMessagesWithSelectedVersions(prefix, selected);
+        const sortedRecent = selectedHistory.slice(-AI_CONTEXT_MESSAGE_LIMIT);
+        const context = sortedRecent.filter(message => message.content).map((message) => ({
           role: message.role,
           content: message.content,
           ...(message.selectedReference
@@ -1063,8 +1172,12 @@ export const createConversationService = ({
             : {}),
         });
 
+        const project = await projectContext(userId, conversation, session, content, contextOptions);
         return {
           completed: false,
+          ...project,
+          contextTruncated: Boolean(project.contextTruncated || selectedHistory.length > sortedRecent.length ||
+            context.length > AI_CONTEXT_MESSAGE_LIMIT),
           ...(action === "regenerate"
             ? {}
             : { userMessage: publicMessage(userMessage) }),
@@ -1167,6 +1280,9 @@ export const createConversationService = ({
               generationId,
               role: "assistant",
               content: normalizedText,
+              ...(status === "complete" && metadata.generationMetadata && { generationMetadata: metadata.generationMetadata }),
+              ...(metadata.memorySources?.length ? { memorySources: metadata.memorySources } : {}),
+              ...(metadata.sources?.length ? { sources: metadata.sources } : {}),
               status:
                 status === "stopped"
                   ? "partial"
@@ -1244,16 +1360,64 @@ export const createConversationService = ({
   };
 
   return {
-    async createConversation(userId, { title = "New conversation" } = {}) {
+    async contextAvailability(userId, conversationId) {
+      requireObjectId(conversationId);
+      const chat = await readOnly(ConversationModel.findOne({ _id: conversationId, userId }, "projectId"));
+      if (!chat) throw httpError(404, "Conversation not found.");
+      if (!chat.projectId) return { projectId: null, files: [] };
+      const project = await ProjectModel.findOne({ userId, _id: chat.projectId },
+        { customInstructions: 1, instructionsEnabled: 1, memoryEnabled: 1 });
+      if (!project) throw httpError(404, "Conversation not found.");
+      const files = await FileModel.find({ userId, projectId: chat.projectId, status: "ready" },
+        "sourceKey").limit(20).maxTimeMS(800).lean();
+      return {
+        projectId: String(chat.projectId),
+        options: { ...resolveContextOptions(project), useProjectKnowledge: files.length > 0 },
+        files: files.map(file => ({ sourceKey: file.sourceKey, fileId: String(file._id) })),
+      };
+    },
+
+    async createConversation(userId, { title = "New conversation", projectId = null } = {}) {
       const normalizedTitle = normalizeTitle(title);
+      if (projectId !== null) requireObjectId(projectId, "project");
       try {
-        const conversation = await ConversationModel.create({
+        const fields = {
           userId,
           title: normalizedTitle,
           titleSource:
             normalizedTitle === "New conversation" ? "default" : "manual",
+        };
+        if (!projectId) return publicConversation(await ConversationModel.create(fields));
+        return await withTransaction(async session => {
+          // Serialize new chats with deletion so a folder cannot acquire orphaned chats.
+          const project = await ProjectModel.findOneAndUpdate(
+            { _id: projectId, userId }, { $inc: { __v: 1 } }, { session, timestamps: false },
+          );
+          if (!project) throw httpError(404, "Project not found.");
+          return publicConversation(await createInSession(ConversationModel, { ...fields, projectId }, session));
         });
-        return publicConversation(conversation);
+      } catch (error) {
+        throw handleServiceError(error);
+      }
+    },
+
+    async searchConversations(userId, options) {
+      try {
+        return await searchOwnedChats(ConversationModel, MessageModel, userId, options);
+      } catch (error) {
+        throw handleServiceError(error);
+      }
+    },
+
+    async getSearchMessage(userId, conversationId, messageId) {
+      requireObjectId(conversationId);
+      requireMessageId(messageId);
+      try {
+        if (!await ownsConversation(userId, conversationId))
+          throw httpError(404, "Conversation not found.");
+        const message = await readOnly(MessageModel.findOne({ _id: messageId, conversationId }, messageFields));
+        if (!message) throw httpError(404, "Message not found.");
+        return (await withBookmarks(userId, conversationId, [message]))[0];
       } catch (error) {
         throw handleServiceError(error);
       }
@@ -1261,7 +1425,7 @@ export const createConversationService = ({
 
     async listConversations(
       userId,
-      { search = "", isArchived = false, page = 1, limit = DEFAULT_PAGE_SIZE } = {},
+      { search = "", isArchived = false, page = 1, limit = DEFAULT_PAGE_SIZE, sidebar = false, projectId } = {},
     ) {
       if (
         typeof search !== "string" ||
@@ -1277,6 +1441,12 @@ export const createConversationService = ({
       }
 
       const filter = { userId, isArchived };
+      if (projectId !== undefined) {
+        requireObjectId(projectId, "project");
+        filter.projectId = projectId;
+      } else if (sidebar && !isArchived) {
+        filter.$or = [{ projectId: null }, { isPinned: true }];
+      }
       if (search.trim()) {
         filter.title = {
           $regex: escapeRegExp(search.trim()),
@@ -1285,18 +1455,10 @@ export const createConversationService = ({
       }
 
       try {
-        const [conversations, total] = await Promise.all([
-          ConversationModel.find(filter)
-            .sort({
-              isPinned: -1,
-              lastMessageAt: -1,
-              updatedAt: -1,
-              _id: -1,
-            })
-            .skip((page - 1) * limit)
-            .limit(limit),
-          ConversationModel.countDocuments(filter),
-        ]);
+        const [conversations, total] = await readPage(ConversationModel, filter, chatFields,
+          isArchived ? { archivedAt: -1, _id: -1 } : {
+            isPinned: -1, pinnedAt: -1, lastMessageAt: -1, updatedAt: -1, _id: -1,
+          }, page, limit);
         const totalPages = Math.ceil(total / limit);
 
         return {
@@ -1318,11 +1480,46 @@ export const createConversationService = ({
     async getConversation(userId, conversationId) {
       requireObjectId(conversationId);
       try {
-        const conversation = await findOwnedConversation(userId, conversationId);
+        const conversation = await readOnly(ConversationModel.findOne({ _id: conversationId, userId }, chatFields));
         if (!conversation) {
           throw httpError(404, "Conversation not found.");
         }
         return publicConversation(conversation);
+      } catch (error) {
+        throw handleServiceError(error);
+      }
+    },
+
+    async moveProject(userId, conversationId, projectId, previous) {
+      requireObjectId(conversationId);
+      if (projectId !== null) requireObjectId(projectId, "project");
+      if (previous != null) requireObjectId(previous, "project");
+      const destination = projectId?.toLowerCase() ?? null;
+      try {
+        return await withTransaction(async session => {
+          const chat = await findOwnedConversation(userId, conversationId, session);
+          if (!chat) throw httpError(404, "Conversation not found.");
+          const source = chat.projectId ? String(chat.projectId) : null;
+          if (source === destination) return publicConversation(chat);
+          if (previous !== undefined && source !== previous)
+            throw httpError(409, "The conversation has moved. Refresh and try again.");
+
+          // Write both folders in stable order so deletion and moves serialize.
+          // Counts are derived from conversations; Mongoose updates folder activity.
+          for (const id of [source, destination].filter(Boolean).sort()) {
+            const folder = await ProjectModel.findOneAndUpdate(
+              { _id: id, userId }, { $inc: { __v: 1 } }, { session },
+            );
+            if (!folder) throw httpError(404, "Project not found.");
+          }
+          const moved = await ConversationModel.findOneAndUpdate(
+            { _id: conversationId, userId, projectId: source },
+            { $set: { projectId: destination } },
+            { session, timestamps: false, returnDocument: "after", runValidators: true },
+          );
+          if (!moved) throw httpError(409, "The conversation has changed.");
+          return publicConversation(moved);
+        });
       } catch (error) {
         throw handleServiceError(error);
       }
@@ -1349,10 +1546,57 @@ export const createConversationService = ({
       }
 
       try {
+        const owner = { _id: conversationId, userId };
+        const options = { returnDocument: "after", runValidators: true };
+        if (Object.hasOwn(updates, "isArchived")) {
+          if (updates.isPinned) {
+            throw httpError(400, "Restore a conversation before pinning it.");
+          }
+          const { isArchived, ...other } = updates;
+          // Only a state transition writes the date. The same atomic update
+          // clears both pin fields, including legacy pins on restored chats.
+          const changed = await ConversationModel.findOneAndUpdate(
+            { ...owner, ...(isArchived
+              ? { $or: [{ isArchived: false }, { isPinned: true }] }
+              : { isArchived: true }) },
+            { $set: {
+              ...updates, archivedAt: isArchived ? new Date() : null,
+              isPinned: false, pinnedAt: null,
+            } },
+            options,
+          );
+          if (changed) return publicConversation(changed);
+          if (!Object.keys(other).length) {
+            const existing = await ConversationModel.findOne(owner);
+            if (!existing) throw httpError(404, "Conversation not found.");
+            return publicConversation(existing);
+          }
+          delete updates.isArchived;
+        }
+        if (Object.hasOwn(updates, "isPinned")) {
+          // Only the first concurrent transition sets the timestamp. Legacy
+          // pins without a date get one on their next explicit pin request.
+          const { isPinned, ...other } = updates;
+          const transition = isPinned
+            ? { isArchived: false, $or: [{ isPinned: false }, { pinnedAt: null }] }
+            : { isPinned: true };
+          const changed = await ConversationModel.findOneAndUpdate(
+            { ...owner, ...transition },
+            { $set: { ...updates, pinnedAt: isPinned ? new Date() : null } },
+            options,
+          );
+          if (changed) return publicConversation(changed);
+          const existing = await ConversationModel.findOne(owner);
+          if (!existing) throw httpError(404, "Conversation not found.");
+          if (isPinned && existing.isArchived) {
+            throw httpError(409, "Restore this chat before pinning it.");
+          }
+          if (!Object.keys(other).length) return publicConversation(existing);
+          // Keep combined title/settings updates compatible without repinning.
+          delete updates.isPinned;
+        }
         const conversation = await ConversationModel.findOneAndUpdate(
-          { _id: conversationId, userId },
-          { $set: updates },
-          { returnDocument: "after", runValidators: true },
+          owner, { $set: updates }, options,
         );
         if (!conversation) {
           throw httpError(404, "Conversation not found.");
@@ -1376,10 +1620,9 @@ export const createConversationService = ({
             throw httpError(404, "Conversation not found.");
           }
 
-          await MessageModel.deleteMany(
-            { conversationId },
-            session ? { session } : undefined,
-          );
+          await deleteMessages(MessageModel, BookmarkModel, conversationId, session);
+          await InsightModel.deleteMany({ conversationId, userId }, { session });
+          await ShareModel.deleteMany({ conversationId, userId }, { session });
           const deletion = await ConversationModel.deleteOne(
             { _id: conversationId, userId },
             session ? { session } : undefined,
@@ -1410,22 +1653,15 @@ export const createConversationService = ({
       }
 
       try {
-        const conversation = await findOwnedConversation(userId, conversationId);
-        if (!conversation) {
+        if (!await ownsConversation(userId, conversationId)) {
           throw httpError(404, "Conversation not found.");
         }
-        const filter = { conversationId };
-        const [messages, total] = await Promise.all([
-          MessageModel.find(filter)
-            .sort({ createdAt: 1, _id: 1 })
-            .skip((page - 1) * limit)
-            .limit(limit),
-          MessageModel.countDocuments(filter),
-        ]);
+        const [messages, total] = await readPage(MessageModel, { conversationId }, messageFields,
+          { createdAt: 1, _id: 1 }, page, limit);
         const totalPages = Math.ceil(total / limit);
 
         return {
-          messages: messages.map(publicMessage),
+          messages: await withBookmarks(userId, conversationId, messages),
           pagination: {
             page,
             limit,
@@ -1503,13 +1739,13 @@ export const createConversationService = ({
     startStreamingAiTurn,
     finishStreamingAiTurn,
 
-    completeAiTurn(userId, conversationId, generationId, content) {
+    completeAiTurn(userId, conversationId, generationId, content, sources, memorySources, generationMetadata) {
       return addTrustedMessage(
         userId,
         conversationId,
         content,
         "assistant",
-        { generationId, completeAiTurn: true },
+        { generationId, completeAiTurn: true, sources, memorySources, generationMetadata },
       );
     },
 

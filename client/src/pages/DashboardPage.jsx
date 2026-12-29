@@ -1,3 +1,12 @@
+import ActionMenu from "../components/chat/ActionMenu.jsx";
+import ThemeToggle from "../components/common/ThemeToggle.jsx";
+import mark from "../assets/nexora-mark.svg";
+import ContextLens from "../components/chat/ContextLens.jsx";
+import Deferred from "../components/common/Deferred.jsx";
+import BookmarkButton from "../components/chat/BookmarkButton.jsx";
+import { canSubmit, checkAttachment } from "../services/attachmentState.js";
+import AttachmentTray from "../components/chat/AttachmentTray.jsx";
+import { acceptFiles, attachmentType, fileError, removeAttachment } from "../../../shared/attachments.mjs";
 import {
   ArrowUp,
   ArrowDown,
@@ -6,30 +15,28 @@ import {
   ChevronRight,
   Copy,
   LoaderCircle,
+  Paperclip,
   Pencil,
   Quote,
   RotateCw,
+  ListChecks,
   Sparkles,
   Square,
   ThumbsDown,
   ThumbsUp,
-  WandSparkles,
   X,
 } from "lucide-react";
 import {
-  Children,
-  Suspense,
-  isValidElement,
-  lazy,
+  lazy, memo, useLayoutEffect, useMemo,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { SELECTED_REFERENCE_MAX_LENGTH } from "../../../shared/chatLimits.mjs";
 import AppShell from "../components/layout/AppShell.jsx";
+import MemorySources from "../components/chat/MemorySources.jsx";
+import ProjectSources from "../components/chat/ProjectSources.jsx";
 import Button from "../components/common/Button.jsx";
 import Modal from "../components/common/Modal.jsx";
 import useAuth from "../hooks/useAuth.js";
@@ -48,20 +55,321 @@ import {
   orderTurns,
 } from "../services/chatState.js";
 
-const CodeBlock = lazy(() => import("../components/chat/CodeBlock.jsx"));
 const SELECTION_ACTION_WIDTH = 142;
 const SELECTION_ACTION_HEIGHT = 42;
 
 const starterPrompts = [
-  "Help me bring order to a busy week",
-  "Explore a fresh angle on a project",
-  "Turn a rough idea into a clear plan",
+  "Plan my week",
+  "Brainstorm ideas",
+  "Outline a project",
 ];
 
-const DashboardPage = () => {
+function clearHighlight(current) {
+  cancelAnimationFrame(current.frame);
+  window.clearTimeout(current.timer);
+  current.row?.classList.remove("chat-search-hit");
+  current.row = null;
+}
+
+function PlainResponse({ content }) {
+  return <div style={{ whiteSpace: "pre-wrap" }}>{content}</div>;
+}
+
+const noVersions = [];
+const InsightsPanel = lazy(() => import("../components/chat/InsightsPanel.jsx"));
+
+
+// Keep draft and token updates below the shell, so neither rebuilds sidebar drag targets.
+function DashboardPage() {
+  const { isAuthenticated } = useAuth();
+  const { activeConversation } = useConversations();
+  const [insightId, setInsightId] = useState(null);
+  return (
+    <AppShell className="app-shell--chat" chatTitle={activeConversation?.title || "New chat"}
+      chatAction={(activeConversation || !isAuthenticated) && (
+        <>
+          {activeConversation && (
+            <button type="button" className="chat-insights" aria-label="Nexora Insights" title="Nexora Insights"
+              aria-expanded={insightId === activeConversation.id}
+              onClick={() => setInsightId(id => id === activeConversation.id ? null : activeConversation.id)}>
+              <ListChecks size={18} aria-hidden="true" />
+            </button>
+          )}
+          {!isAuthenticated && <ThemeToggle />}
+        </>
+      )}>
+      <ChatWorkspace insightId={insightId} setInsightId={setInsightId} />
+    </AppShell>
+  );
+}
+
+// Row event handlers must see the latest committed branch, draft and request state.
+function useMessageActions(actions) {
+  const current = useRef(actions);
+  useLayoutEffect(() => { current.current = actions; });
+  return useMemo(() => ({
+    copyResponse: (...args) => current.current.copyResponse(...args),
+    regenerateResponse: (...args) => current.current.regenerateResponse(...args),
+    toggleMessageFeedback: (...args) => current.current.toggleMessageFeedback(...args),
+    saveEditedMessage: (...args) => current.current.saveEditedMessage(...args),
+    cancelEditingMessage: (...args) => current.current.cancelEditingMessage(...args),
+    copyMessage: (...args) => current.current.copyMessage(...args),
+    beginEditingMessage: (...args) => current.current.beginEditingMessage(...args),
+  }), []);
+}
+
+const MessageRow = memo(function MessageRow({ Markdown, message, messages, activeConversation, generating,
+  versions, isEditing, editingDraft, sending, processingMessageId, previewBatch, copyStatus,
+  feedbackSavingId, setEditingDraft, setSelectedVersions, actions }) {
+  const { copyResponse, regenerateResponse, toggleMessageFeedback, saveEditedMessage, cancelEditingMessage, copyMessage, beginEditingMessage } = actions;
+  const versionIndex = versions.findIndex(({ id }) => id === message.id);
+  return (
+    <article
+      className={`chat-message chat-message--${message.role}`}
+      data-message-id={message.id}
+      data-status={message.status || "complete"}
+    >
+      <div className="chat-message__body">
+        {message.role === "user" && message.attachments?.length > 0 && (
+          <AttachmentTray attachments={message.attachments} processing={processingMessageId === message.id}
+            previews={previewBatch?.id === message.id ? previewBatch.photos : undefined} />
+        )}
+        {message.role === "assistant" ? (
+          <>
+            {message.content ? (
+              <Markdown content={message.content} />
+            ) : null}
+            {message.memorySources?.length > 0 && <MemorySources sources={message.memorySources} />}
+            {message.sources?.length > 0 && <ProjectSources sources={message.sources} />}
+            {generating ? (
+              <div
+                aria-live="polite"
+                className="chat-generating"
+                role="status"
+              >
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="spin"
+                  size={15}
+                />
+                <span>
+                  {message.content
+                    ? "Nexora AI is still generating…"
+                    : "Nexora AI is generating a response…"}
+                </span>
+              </div>
+            ) : null}
+            {message.content &&
+            message.status !== "pending" &&
+            message.status !== "failed" ? (
+              <div
+                aria-label="Response actions"
+                className="chat-response-actions"
+                role="group"
+              >
+                <button
+                  aria-label="Copy response"
+                  onClick={() => void copyResponse(message)}
+                  title="Copy response"
+                  type="button"
+                >
+                  {copyStatus?.messageId === message.id &&
+                  copyStatus.status === "copied" ? (
+                    <Check aria-hidden="true" size={14} />
+                  ) : (
+                    <Copy aria-hidden="true" size={14} />
+                  )}
+                  <span className="visually-hidden" aria-live="polite">
+                    {copyStatus?.messageId === message.id && copyStatus.status === "copied" ? "Copied" : ""}
+                  </span>
+                </button>
+                <button
+                  aria-label="Regenerate response"
+                  disabled={sending}
+                  onClick={() => regenerateResponse(message)}
+                  title="Regenerate response"
+                  type="button"
+                >
+                  <RotateCw aria-hidden="true" size={14} />
+                </button>
+                {message.status === "complete" ? (
+                  <>
+                    <button
+                      aria-label="Mark response helpful"
+                      aria-pressed={message.feedback === "up"}
+                      disabled={feedbackSavingId === message.id}
+                      onClick={() =>
+                        void toggleMessageFeedback(message, "up")
+                      }
+                      title="Helpful"
+                      type="button"
+                    >
+                      <ThumbsUp aria-hidden="true" size={14} />
+                    </button>
+                    <button
+                      aria-label="Mark response not helpful"
+                      aria-pressed={message.feedback === "down"}
+                      disabled={feedbackSavingId === message.id}
+                      onClick={() =>
+                        void toggleMessageFeedback(message, "down")
+                      }
+                      title="Not helpful"
+                      type="button"
+                    >
+                      <ThumbsDown aria-hidden="true" size={14} />
+                    </button>
+                  </>
+                ) : null}
+                {message.status === "complete" && (
+                  <ActionMenu deferContent label="More response actions">
+                    <ContextLens chat={activeConversation} message={message} messages={messages}
+                      sending={sending} versionCount={versions.length || 1} regenerate={regenerateResponse} />
+                    <BookmarkButton chat={activeConversation} message={message} showLabel />
+                  </ActionMenu>
+                )}
+                {versions.length > 1 ? (
+                  <div
+                    aria-label="Response versions"
+                    className="chat-version-controls"
+                  >
+                    <button
+                      aria-label="Previous response version"
+                      disabled={sending || versionIndex <= 0}
+                      onClick={() =>
+                        setSelectedVersions((current) => ({
+                          ...current,
+                          [message.versionGroupId]:
+                            versions[versionIndex - 1].id,
+                        }))
+                      }
+                      title="Previous version"
+                      type="button"
+                    >
+                      <ChevronLeft aria-hidden="true" size={14} />
+                    </button>
+                    <span>
+                      {versionIndex + 1} of {versions.length}
+                    </span>
+                    <button
+                      aria-label="Next response version"
+                      disabled={
+                        sending || versionIndex >= versions.length - 1
+                      }
+                      onClick={() =>
+                        setSelectedVersions((current) => ({
+                          ...current,
+                          [message.versionGroupId]:
+                            versions[versionIndex + 1].id,
+                        }))
+                      }
+                      title="Next version"
+                      type="button"
+                    >
+                      <ChevronRight aria-hidden="true" size={14} />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : message.status === "failed" ? (
+              <div className="chat-inline-error" role="status">
+                <span>This response was interrupted.</span>
+                <button
+                  disabled={sending}
+                  onClick={() => regenerateResponse(message)}
+                  type="button"
+                >
+                  <RotateCw aria-hidden="true" size={13} />
+                  Retry
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {message.selectedReference ? (
+              <blockquote className="chat-message__reference">
+                <Quote aria-hidden="true" size={13} />
+                <span>{message.selectedReference.text}</span>
+              </blockquote>
+            ) : null}
+            {isEditing ? (
+              <div className="chat-message-edit">
+                <textarea
+                  aria-label="Edit your message"
+                  autoFocus
+                  maxLength={4000}
+                  onChange={(event) =>
+                    setEditingDraft(event.target.value)
+                  }
+                  value={editingDraft}
+                />
+                <div className="chat-message-edit__actions">
+                  <button
+                    disabled={!editingDraft.trim() || sending}
+                    onClick={() => saveEditedMessage(message)}
+                    type="button"
+                  >
+                    <Check aria-hidden="true" size={14} />
+                    Save
+                  </button>
+                  <button
+                    disabled={sending}
+                    onClick={cancelEditingMessage}
+                    type="button"
+                  >
+                    <X aria-hidden="true" size={14} />
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : message.content ? (
+              <div className="chat-user-content">
+                <p className="chat-message__plain">
+                  {message.content}
+                </p>
+                <div
+                  aria-label="Message actions"
+                  className="chat-response-actions chat-user-actions"
+                  role="group"
+                >
+                  <BookmarkButton chat={activeConversation} message={message} />
+                  <button
+                    aria-label="Copy message"
+                    onClick={() => void copyMessage(message)}
+                    title="Copy message"
+                    type="button"
+                  >
+                    <Copy aria-hidden="true" size={14} />
+                  </button>
+                  <button
+                    aria-label="Edit message"
+                    disabled={sending}
+                    onClick={() => beginEditingMessage(message)}
+                    title="Edit message"
+                    type="button"
+                  >
+                    <Pencil aria-hidden="true" size={14} />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="chat-response-actions chat-user-actions">
+                <BookmarkButton chat={activeConversation} message={message} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
+});
+
+const ChatWorkspace = ({ insightId, setInsightId }) => {
   const { isAuthenticated, user, getErrorMessage } = useAuth();
   const {
     activeConversation,
+    exportSelections,
+    searchTarget, setSearchTarget,
     addUserMessageLocally,
     appendLocalMessage,
     importGuestConversation,
@@ -85,14 +393,21 @@ const DashboardPage = () => {
   const [streamingMessage, setStreamingMessage] = useState(null);
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editingDraft, setEditingDraft] = useState("");
+  const picker = useRef(null);
+  const [processingMessageId, setProcessingMessageId] = useState(null);
   const [activeBranchId, setActiveBranchId] = useState(null);
   const [selectedVersions, setSelectedVersions] = useState({});
+  useEffect(() => {
+    const id = activeConversation?.id;
+    if (id) exportSelections.current.set(id, { branchId: activeBranchId, selectedVersions });
+  }, [activeConversation?.id, activeBranchId, selectedVersions, exportSelections]);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const composerRef = useRef(null);
   const bottomRef = useRef(null);
   const conversationRef = useRef(null);
   const previousConversationIdRef = useRef(activeConversation?.id || null);
   const copyTimeoutRef = useRef(null);
+  const highlight = useRef({});
   const sendingRef = useRef(false);
   const authRef = useRef({ isAuthenticated, userId: user?.id });
   const requestControllerRef = useRef(null);
@@ -100,13 +415,53 @@ const DashboardPage = () => {
   const autoScrollRef = useRef(true);
   const mountedRef = useRef(false);
   const { notify } = useToast();
-  const storedMessages = activeConversation?.messages || [];
-  const branchIds = getConversationBranchIds(storedMessages);
-  const messages = getMessagesForBranch(orderTurns(storedMessages), activeBranchId);
-  const conversationMessages = getMessagesWithSelectedVersions(
-    messages,
-    selectedVersions,
-  );
+  // Discard unsent files before rendering a different account, chat or branch.
+  const fileScope = JSON.stringify([user?.id, activeConversation?.id, activeBranchId]);
+  const [fileSelection, setFileSelection] = useState({ scope: fileScope, entries: [] });
+  const entries = fileSelection.scope === fileScope ? fileSelection.entries : [];
+  const files = entries.map(entry => entry.file);
+  const setEntries = next => setFileSelection({ scope: fileScope, entries: next });
+  if (fileSelection.scope !== fileScope) setEntries([]);
+
+  // Keep at most one batch of local images, outside conversation history.
+  const [previewBatch, setPreviewBatch] = useState(null);
+  if (previewBatch && (previewBatch.chat !== activeConversation?.id ||
+      previewBatch.owner !== user?.id)) setPreviewBatch(null);
+
+  const addFiles = incoming => {
+    if (sendingRef.current || !incoming.length) return;
+    const error = fileError([...files, ...incoming]);
+    setComposerError(error);
+    if (error) return;
+    const added = Array.from(incoming, file => ({ file, status: "checking" }));
+    setEntries([...entries, ...added]);
+    for (const entry of added) {
+      const finish = status => setFileSelection(current => {
+        if (!current.entries.includes(entry)) return current;
+        return { ...current, entries: current.entries.map(item =>
+          item === entry ? { ...entry, status } : item) };
+      });
+      checkAttachment(entry.file).then(() => finish("ready"), () => finish("error"));
+    }
+  };
+  const readyToSend = canSubmit(draft, entries, sending || processingMessageId);
+
+  const storedMessages = activeConversation?.messages;
+  const branchIds = useMemo(() => getConversationBranchIds(storedMessages ?? []), [storedMessages]);
+  const messages = useMemo(() => getMessagesForBranch(orderTurns(storedMessages ?? []), activeBranchId),
+    [storedMessages, activeBranchId]);
+  const versionsByGroup = useMemo(() => {
+    const groups = new Map();
+    for (const message of messages) {
+      if (message.role !== "assistant" || !message.versionGroupId) continue;
+      if (!groups.has(message.versionGroupId)) groups.set(message.versionGroupId, []);
+      groups.get(message.versionGroupId).push(message);
+    }
+    for (const group of groups.values()) group.sort((a,b) => (a.version || 0) - (b.version || 0));
+    return groups;
+  }, [messages]);
+  const conversationMessages = useMemo(() => getMessagesWithSelectedVersions(messages, selectedVersions),
+    [messages, selectedVersions]);
   const isTemporaryConversation = activeConversation?.source === "guest";
   const showTemporaryNotice = !isAuthenticated || isTemporaryConversation;
   const pendingForActiveConversation =
@@ -121,9 +476,8 @@ const DashboardPage = () => {
     !conversationMessages.some(({ id }) => id === pendingUserMessage.id)
       ? [...conversationMessages, pendingUserMessage]
       : conversationMessages;
-  const displayMessages = getMessagesWithSelectedVersions(
-    streamingMessage &&
-      streamingMessage.conversationId === activeConversation?.id &&
+  const displayMessages = !streamingMessage ? displayMessagesWithoutVersions : getMessagesWithSelectedVersions(
+    streamingMessage.conversationId === activeConversation?.id &&
       !displayMessagesWithoutVersions.some(
         ({ id }) => id === streamingMessage.id,
       )
@@ -131,12 +485,28 @@ const DashboardPage = () => {
       : displayMessagesWithoutVersions,
     selectedVersions,
   );
+  // Resolve once per workspace. While loading, keep incoming text immediately visible.
+  const [Markdown, setMarkdown] = useState(null);
+  const needsMarkdown = !Markdown && (sending || displayMessages.some(m => m.role === "assistant"));
+  useEffect(() => {
+    if (!needsMarkdown) return;
+    let active = true;
+    import("../components/chat/MessageMarkdown.jsx").then(module => {
+      if (active) setMarkdown(() => module.default);
+    }).catch(() => {
+      if (active) setMarkdown(() => PlainResponse);
+    });
+    return () => { active = false; };
+  }, [needsMarkdown]);
+
   const failedRequestForActiveConversation =
     failedRequest &&
     (!failedRequest.persistent || failedRequest.userId === user?.id) &&
     (failedRequest.conversationId
       ? failedRequest.conversationId === activeConversation?.id
-      : !activeConversation);
+      : !activeConversation)
+      ? failedRequest
+      : null;
   const updateTextSelection = useCallback(() => {
     const selection = window.getSelection();
     const selectedText = selection?.toString().trim();
@@ -214,20 +584,15 @@ const DashboardPage = () => {
   }, []);
 
   useEffect(() => {
-    const conversationElement = conversationRef.current;
     document.addEventListener("selectionchange", updateTextSelection);
     window.addEventListener("resize", updateTextSelection);
     window.addEventListener("scroll", updateTextSelection, true);
-    conversationElement?.addEventListener("scroll", updateTextSelection, {
-      passive: true,
-    });
     return () => {
       document.removeEventListener("selectionchange", updateTextSelection);
       window.removeEventListener("resize", updateTextSelection);
       window.removeEventListener("scroll", updateTextSelection, true);
-      conversationElement?.removeEventListener("scroll", updateTextSelection);
     };
-  }, [updateTextSelection, activeConversation?.id]);
+  }, [updateTextSelection]);
 
   useEffect(() => {
     const nextConversationId = activeConversation?.id || null;
@@ -245,6 +610,38 @@ const DashboardPage = () => {
     previousConversationIdRef.current = nextConversationId;
   }, [activeConversation?.id]);
 
+  useEffect(() => {
+    const current = highlight.current;
+    return () => clearHighlight(current);
+  }, [activeConversation?.id]);
+
+  useEffect(() => {
+    if (needsMarkdown || !searchTarget || searchTarget.id !== activeConversation?.id) return;
+    clearHighlight(highlight.current);
+    autoScrollRef.current = !searchTarget.messageId;
+    const frame = requestAnimationFrame(() => {
+      setActiveBranchId(searchTarget.branchId);
+      setSelectedVersions(searchTarget.versions);
+      setSearchTarget(null);
+      highlight.current.frame = requestAnimationFrame(() => {
+        const list = conversationRef.current;
+        if (!list) return;
+        if (!searchTarget.messageId) {
+          bottomRef.current?.scrollIntoView({ block: "end" });
+          return;
+        }
+        const row = list.querySelector('[data-message-id="' + CSS.escape(searchTarget.messageId) + '"]');
+        if (!row) return;
+        row.scrollIntoView({ block: "center", behavior: "instant" });
+        row.classList.add("chat-search-hit");
+        const current = highlight.current;
+        current.row = row;
+        current.timer = window.setTimeout(() => clearHighlight(current), 2600);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [searchTarget, activeConversation?.id, setSearchTarget, needsMarkdown]);
+
   useEffect(
     () => () => {
       window.clearTimeout(copyTimeoutRef.current);
@@ -259,7 +656,7 @@ const DashboardPage = () => {
     if (autoScrollRef.current) {
       bottomRef.current?.scrollIntoView?.({ behavior, block: "end" });
     }
-  }, [activeConversation?.id, activeConversation?.messagesLoaded, scrollVersion]);
+  }, [activeConversation?.id, activeConversation?.messagesLoaded, scrollVersion, Markdown]);
 
   useEffect(() => {
     if (autoScrollRef.current && streamingMessage?.conversationId === activeConversation?.id) {
@@ -269,9 +666,21 @@ const DashboardPage = () => {
 
   useEffect(() => {
     const textarea = composerRef.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
+    if (!textarea || CSS.supports("field-sizing", "content")) return;
+    const fit = () => {
+      textarea.style.height = "auto";
+      textarea.style.height = Math.min(textarea.scrollHeight, 180) + "px";
+    };
+    fit();
+    // Wrapping also changes when the sidebar, panel or viewport changes width.
+    let width = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === textarea.clientWidth) return;
+      width = textarea.clientWidth;
+      fit();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
   }, [draft]);
 
   const executeRequest = async (request) => {
@@ -287,6 +696,7 @@ const DashboardPage = () => {
     requestControllerRef.current = requestController;
     sendingRef.current = true;
     setSending(true);
+    setProcessingMessageId(request.files?.length ? request.userMessage.id : null);
     setFailedRequest(null);
     setComposerError("");
     let activeRequest = request;
@@ -362,6 +772,7 @@ const DashboardPage = () => {
           activeRequest.conversationId,
           {
             signal: controller.signal,
+            attachments: activeRequest.userMessage.attachments,
             selectedReference: activeRequest.selectedReference,
             branchId: activeRequest.branchId,
             parentMessageId:
@@ -370,6 +781,14 @@ const DashboardPage = () => {
                 : undefined,
           },
         );
+        if (activeRequest.files?.length) {
+          const photos = activeRequest.files.map(file =>
+            attachmentType(file.name)?.startsWith("image/") ? file : null);
+          if (photos.some(Boolean)) setPreviewBatch({
+            chat: result.conversationId, owner: user?.id,
+            id: activeRequest.userMessage.id, photos,
+          });
+        }
         activeRequest = {
           ...activeRequest,
           conversationId: result.conversationId,
@@ -417,6 +836,9 @@ const DashboardPage = () => {
           if (userMessage?.role === "user") {
             canonicalUserMessageReceived = true;
             if (activeRequest.userMessage?.id) {
+              const localId = activeRequest.userMessage.id;
+              if (activeRequest.files?.length) setProcessingMessageId(userMessage.id);
+              setPreviewBatch(batch => batch?.id === localId ? { ...batch, id: userMessage.id } : batch);
               replaceLocalMessage(
                 activeRequest.conversationId,
                 activeRequest.userMessage.id,
@@ -481,6 +903,7 @@ const DashboardPage = () => {
               conversationId: activeRequest.conversationId,
               requestId: activeRequest.requestId,
               selectedResponseIds: activeRequest.selectedResponseIds,
+              ...(activeRequest.contextOptions && { contextOptions: activeRequest.contextOptions }),
               content: activeRequest.content,
               ...(activeRequest.selectedReference &&
               activeRequest.action !== "regenerate"
@@ -496,10 +919,18 @@ const DashboardPage = () => {
                 ? { branchId: activeRequest.branchId }
                 : {}),
             },
-            { signal: controller.signal, onEvent },
+            { signal: controller.signal, onEvent, files: activeRequest.files },
           );
       } else {
+        const end = activeRequest.parentMessageId
+          ? conversationMessages.findIndex(m => m.id === activeRequest.parentMessageId)
+          : conversationMessages.length;
+        activeRequest.guestTruncated ??= conversationMessages.slice(0, end)
+          .filter(m => m.content?.trim()).length > activeRequest.guestMessages.length - 1;
         await aiApi.streamGuestChat(activeRequest.guestMessages, {
+            requestId: activeRequest.requestId,
+            action: activeRequest.action,
+            files: activeRequest.files,
             signal: controller.signal,
             onEvent,
           });
@@ -545,6 +976,10 @@ const DashboardPage = () => {
       const assistantMessage = {
         ...currentStreamMessage,
         ...(serverMessage || {}),
+        ...(!activeRequest.persistent && result?.generationMetadata && {
+          generationMetadata: { ...result.generationMetadata,
+            contextTruncated: Boolean(result.generationMetadata.contextTruncated || activeRequest.guestTruncated) },
+        }),
         id:
           serverMessage?.id ||
           result?.messageId ||
@@ -603,6 +1038,7 @@ const DashboardPage = () => {
       );
       setScrollVersion((version) => version + 1);
     } catch (error) {
+      if (activeRequest.files?.length) setPreviewBatch(null);
       const requestCancelled =
         controller.signal.aborted || error?.code === "ERR_CANCELED";
       if (requestCancelled) {
@@ -665,8 +1101,12 @@ const DashboardPage = () => {
         });
       }
       clearStreamState();
+      if (activeRequest.files?.length) {
+        setComposerError(getAiErrorMessage(error) + " Reattach files in a new message to try again.");
+        setPendingUserMessage(null);
+      }
       setFailedRequest(
-        hasPartialResponse
+        hasPartialResponse || activeRequest.files?.length
           ? null
           : {
               ...activeRequest,
@@ -680,6 +1120,7 @@ const DashboardPage = () => {
       }
       sendingRef.current = false;
       if (mountedRef.current) {
+        setProcessingMessageId(null);
         setSending(false);
       }
     }
@@ -694,14 +1135,14 @@ const DashboardPage = () => {
 
   const sendMessage = (event) => {
     event.preventDefault();
-    if (!draft.trim() || sendingRef.current) return;
+    if (!readyToSend || sendingRef.current) return;
 
     const content = draft.trim();
     const persistent =
       isAuthenticated && activeConversation?.source !== "guest";
     const guestMessages = persistent
       ? null
-      : buildGuestContext(conversationMessages, content, quotedReference);
+      : buildGuestContext(conversationMessages, content, quotedReference, files);
     if (!persistent && !guestMessages) {
       setComposerError(
         "This message is too large to send with the current guest context.",
@@ -714,6 +1155,9 @@ const DashboardPage = () => {
       role: "user",
       content,
       ...(quotedReference ? { selectedReference: quotedReference } : {}),
+      ...(files.length ? {
+        attachments: files.map(({ name, size }) => ({ name, size, mimeType: attachmentType(name) })),
+      } : {}),
       ...(activeBranchId ? { branchId: activeBranchId } : {}),
       createdAt: new Date(),
     };
@@ -723,11 +1167,12 @@ const DashboardPage = () => {
       selectedReference: quotedReference,
       guestMessages,
       action: "send",
+      files,
       ...(!persistent ? { versionGroupId: userMessage.id } : {}),
       branchId: activeBranchId,
       messageAdded: false,
       persistent,
-      requestId: persistent ? crypto.randomUUID() : null,
+      requestId: crypto.randomUUID(),
       userId: persistent ? user?.id : null,
       userMessage,
     };
@@ -738,6 +1183,7 @@ const DashboardPage = () => {
       persistent,
       userId: request.userId,
     });
+    setEntries([]);
     setDraft("");
     setFailedRequest(null);
     setComposerError("");
@@ -824,7 +1270,7 @@ const DashboardPage = () => {
     }
   };
 
-  const regenerateResponse = (message) => {
+  const regenerateResponse = (message, contextOptions) => {
     if (sendingRef.current) return;
     const messageIndex = messages.findIndex(({ id }) => id === message.id);
     const prompt =
@@ -833,6 +1279,10 @@ const DashboardPage = () => {
         .slice(0, messageIndex)
         .reverse()
         .find(({ role }) => role === "user");
+    if (prompt?.attachments?.length) {
+      setComposerError("Reattach the original files in a new message to regenerate this answer.");
+      return;
+    }
     if (!prompt) {
       notify({
         title: "Response could not be regenerated",
@@ -869,19 +1319,24 @@ const DashboardPage = () => {
       selectedReference: prompt.selectedReference,
       guestMessages,
       action: "regenerate",
+      ...(persistent && contextOptions && { contextOptions }),
       parentMessageId: prompt.id,
       branchId: prompt.branchId,
       versionGroupId,
       nextVersion: versions.length + 1,
       messageAdded: true,
       persistent,
-      requestId: persistent ? crypto.randomUUID() : null,
+      requestId: crypto.randomUUID(),
       userId: persistent ? user?.id : null,
       userMessage: prompt,
     });
   };
 
   const beginEditingMessage = (message) => {
+    if (message.attachments?.length) {
+      setComposerError("Reattach the files in a new message to revise this question.");
+      return;
+    }
     setEditingMessageId(message.id);
     setEditingDraft(message.content);
   };
@@ -941,7 +1396,7 @@ const DashboardPage = () => {
       branchId,
       messageAdded: persistent,
       persistent,
-      requestId: persistent ? crypto.randomUUID() : null,
+      requestId: crypto.randomUUID(),
       userId: persistent ? user?.id : null,
       userMessage,
     };
@@ -1005,8 +1460,9 @@ const DashboardPage = () => {
     }
   };
 
+  const actions = useMessageActions({ copyResponse, regenerateResponse, toggleMessageFeedback, saveEditedMessage, cancelEditingMessage, copyMessage, beginEditingMessage });
   return (
-    <AppShell className="app-shell--chat">
+    <>
       <main className="app-content chat-content" id="workspace">
         <div className="chat-workspace">
           <section
@@ -1068,286 +1524,16 @@ const DashboardPage = () => {
                     Loading saved messages…
                   </p>
                 ) : null}
-                {displayMessages.map((message) => {
-                  const generating =
-                    message.role === "assistant" &&
-                    message.id === streamingMessage?.id &&
-                    message.status === "pending";
-                  const versions =
-                    message.role === "assistant"
-                      ? getResponseVersions(message, messages)
-                      : [];
-                  const versionIndex = versions.findIndex(
-                    ({ id }) => id === message.id,
-                  );
-                  const isEditing =
-                    message.role === "user" &&
-                    editingMessageId === message.id;
-
-                  return (
-                    <article
-                      className={`chat-message chat-message--${message.role}`}
-                      data-message-id={message.id}
-                      data-status={message.status || "complete"}
-                      key={message.id}
-                    >
-                      <div className="chat-message__body">
-                        {message.role === "assistant" ? (
-                          <>
-                            {message.content ? (
-                              <div className="chat-message__markdown">
-                                <ReactMarkdown
-                                  components={{
-                                    pre: ({ children }) => {
-                                      const codeNode = Children.toArray(
-                                        children,
-                                      ).find(
-                                        (child) =>
-                                          isValidElement(child) &&
-                                          child.type === "code",
-                                      );
-                                      if (!codeNode) return <pre>{children}</pre>;
-                                      const code = String(
-                                        codeNode.props.children ?? "",
-                                      ).replace(/\n$/, "");
-                                      const language =
-                                        /language-([\w+#.-]+)/i.exec(
-                                          codeNode.props.className || "",
-                                        )?.[1] || "";
-                                      return (
-                                        <Suspense
-                                          fallback={
-                                            <pre className="chat-code-block__fallback">
-                                              <code>{code}</code>
-                                            </pre>
-                                          }
-                                        >
-                                          <CodeBlock
-                                            code={code}
-                                            language={language}
-                                          />
-                                        </Suspense>
-                                      );
-                                    },
-                                  }}
-                                  remarkPlugins={[remarkGfm]}
-                                >
-                                  {message.content}
-                                </ReactMarkdown>
-                              </div>
-                            ) : null}
-                            {generating ? (
-                              <div
-                                aria-live="polite"
-                                className="chat-generating"
-                                role="status"
-                              >
-                                <LoaderCircle
-                                  aria-hidden="true"
-                                  className="spin"
-                                  size={15}
-                                />
-                                <span>
-                                  {message.content
-                                    ? "Nexora AI is still generating…"
-                                    : "Nexora AI is generating a response…"}
-                                </span>
-                              </div>
-                            ) : null}
-                            {message.content &&
-                            message.status !== "pending" &&
-                            message.status !== "failed" ? (
-                              <div
-                                aria-label="Response actions"
-                                className="chat-response-actions"
-                                role="group"
-                              >
-                                <button
-                                  aria-label="Copy response"
-                                  onClick={() => void copyResponse(message)}
-                                  title="Copy response"
-                                  type="button"
-                                >
-                                  {copyStatus?.messageId === message.id &&
-                                  copyStatus.status === "copied" ? (
-                                    <Check aria-hidden="true" size={14} />
-                                  ) : (
-                                    <Copy aria-hidden="true" size={14} />
-                                  )}
-                                  <span>
-                                    {copyStatus?.messageId === message.id &&
-                                    copyStatus.status === "copied"
-                                      ? "Copied"
-                                      : "Copy"}
-                                  </span>
-                                </button>
-                                <button
-                                  aria-label="Regenerate response"
-                                  disabled={sending}
-                                  onClick={() => regenerateResponse(message)}
-                                  title="Regenerate response"
-                                  type="button"
-                                >
-                                  <RotateCw aria-hidden="true" size={14} />
-                                </button>
-                                {message.status === "complete" ? (
-                                  <>
-                                    <button
-                                      aria-label="Mark response helpful"
-                                      aria-pressed={message.feedback === "up"}
-                                      disabled={feedbackSavingId === message.id}
-                                      onClick={() =>
-                                        void toggleMessageFeedback(message, "up")
-                                      }
-                                      title="Helpful"
-                                      type="button"
-                                    >
-                                      <ThumbsUp aria-hidden="true" size={14} />
-                                    </button>
-                                    <button
-                                      aria-label="Mark response not helpful"
-                                      aria-pressed={message.feedback === "down"}
-                                      disabled={feedbackSavingId === message.id}
-                                      onClick={() =>
-                                        void toggleMessageFeedback(message, "down")
-                                      }
-                                      title="Not helpful"
-                                      type="button"
-                                    >
-                                      <ThumbsDown aria-hidden="true" size={14} />
-                                    </button>
-                                  </>
-                                ) : null}
-                                {versions.length > 1 ? (
-                                  <div
-                                    aria-label="Response versions"
-                                    className="chat-version-controls"
-                                  >
-                                    <button
-                                      aria-label="Previous response version"
-                                      disabled={sending || versionIndex <= 0}
-                                      onClick={() =>
-                                        setSelectedVersions((current) => ({
-                                          ...current,
-                                          [message.versionGroupId]:
-                                            versions[versionIndex - 1].id,
-                                        }))
-                                      }
-                                      title="Previous version"
-                                      type="button"
-                                    >
-                                      <ChevronLeft aria-hidden="true" size={14} />
-                                    </button>
-                                    <span>
-                                      {versionIndex + 1} of {versions.length}
-                                    </span>
-                                    <button
-                                      aria-label="Next response version"
-                                      disabled={
-                                        sending || versionIndex >= versions.length - 1
-                                      }
-                                      onClick={() =>
-                                        setSelectedVersions((current) => ({
-                                          ...current,
-                                          [message.versionGroupId]:
-                                            versions[versionIndex + 1].id,
-                                        }))
-                                      }
-                                      title="Next version"
-                                      type="button"
-                                    >
-                                      <ChevronRight aria-hidden="true" size={14} />
-                                    </button>
-                                  </div>
-                                ) : null}
-                              </div>
-                            ) : message.status === "failed" ? (
-                              <div className="chat-inline-error" role="status">
-                                <span>This response was interrupted.</span>
-                                <button
-                                  disabled={sending}
-                                  onClick={() => regenerateResponse(message)}
-                                  type="button"
-                                >
-                                  <RotateCw aria-hidden="true" size={13} />
-                                  Retry
-                                </button>
-                              </div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <>
-                            {message.selectedReference ? (
-                              <blockquote className="chat-message__reference">
-                                <Quote aria-hidden="true" size={13} />
-                                <span>{message.selectedReference.text}</span>
-                              </blockquote>
-                            ) : null}
-                            {isEditing ? (
-                              <div className="chat-message-edit">
-                                <textarea
-                                  aria-label="Edit your message"
-                                  maxLength={4000}
-                                  onChange={(event) =>
-                                    setEditingDraft(event.target.value)
-                                  }
-                                  value={editingDraft}
-                                />
-                                <div className="chat-message-edit__actions">
-                                  <button
-                                    disabled={!editingDraft.trim() || sending}
-                                    onClick={() => saveEditedMessage(message)}
-                                    type="button"
-                                  >
-                                    <Check aria-hidden="true" size={14} />
-                                    Save
-                                  </button>
-                                  <button
-                                    disabled={sending}
-                                    onClick={cancelEditingMessage}
-                                    type="button"
-                                  >
-                                    <X aria-hidden="true" size={14} />
-                                    Cancel
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <>
-                                <p className="chat-message__plain">
-                                  {message.content}
-                                </p>
-                                <div
-                                  aria-label="Message actions"
-                                  className="chat-response-actions chat-user-actions"
-                                  role="group"
-                                >
-                                  <button
-                                    aria-label="Copy message"
-                                    onClick={() => void copyMessage(message)}
-                                    title="Copy message"
-                                    type="button"
-                                  >
-                                    <Copy aria-hidden="true" size={14} />
-                                  </button>
-                                  <button
-                                    aria-label="Edit message"
-                                    disabled={sending}
-                                    onClick={() => beginEditingMessage(message)}
-                                    title="Edit message"
-                                    type="button"
-                                  >
-                                    <Pencil aria-hidden="true" size={14} />
-                                  </button>
-                                </div>
-                              </>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
+                {displayMessages.map(message => (
+                  <MessageRow Markdown={Markdown || PlainResponse} key={message.id} message={message} messages={messages} activeConversation={activeConversation}
+                    generating={message.id === streamingMessage?.id && message.status === "pending"}
+                    versions={versionsByGroup.get(message.versionGroupId) ?? noVersions}
+                    isEditing={editingMessageId === message.id} editingDraft={editingMessageId === message.id ? editingDraft : ""}
+                    sending={sending} processingMessageId={processingMessageId} previewBatch={previewBatch}
+                    copyStatus={copyStatus?.messageId === message.id ? copyStatus : null}
+                    feedbackSavingId={feedbackSavingId === message.id ? feedbackSavingId : null}
+                    setEditingDraft={setEditingDraft} setSelectedVersions={setSelectedVersions} actions={actions} />
+                ))}
                 {activeConversation?.messagePagination?.hasNextPage ? (
                   <button
                     className="chat-load-more"
@@ -1376,19 +1562,11 @@ const DashboardPage = () => {
               </div>
             ) : (
               <div className="chat-welcome">
-                <h1>What would you like to explore?</h1>
-                <p>Ask a question, explore an idea, or start a plan.</p>
-                <div aria-label="Suggested prompts" className="starter-prompts">
-                  {starterPrompts.map((prompt) => (
-                    <button
-                      className="starter-prompt"
-                      key={prompt}
-                      onClick={() => choosePrompt(prompt)}
-                      type="button"
-                    >
-                      <WandSparkles aria-hidden="true" size={15} />
-                      <span>{prompt}</span>
-                    </button>
+                <div className="welcome-brand"><img alt="" src={mark} width="30" height="30" /> Nexora AI</div>
+                <h1>What would you like to work on?</h1>
+                <div aria-label="Suggested prompts" className="welcome-prompts">
+                  {starterPrompts.map(prompt => (
+                    <button key={prompt} type="button" onClick={() => choosePrompt(prompt)}>{prompt}</button>
                   ))}
                 </div>
               </div>
@@ -1406,7 +1584,13 @@ const DashboardPage = () => {
             ) : null}
           </section>
 
-          <div className="chat-compose-area">
+          <div className="chat-compose-area"
+            onDragOver={event => event.preventDefault()}
+            onDrop={event => {
+              event.preventDefault();
+              addFiles(event.dataTransfer.files);
+            }}
+          >
             {showTemporaryNotice ? (
               <div className="chat-temporary-note" role="note">
                 <span>
@@ -1416,7 +1600,7 @@ const DashboardPage = () => {
                 </span>
                 {isAuthenticated &&
                 isTemporaryConversation &&
-                messages.length > 0 ? (
+                messages.some(m => m.role === "user" && m.content?.trim()) ? (
                   <Button
                     className="chat-temporary-note__save"
                     onClick={() => setConfirmingImport(true)}
@@ -1451,6 +1635,21 @@ const DashboardPage = () => {
               </div>
             ) : null}
             <form className="chat-composer" onSubmit={sendMessage}>
+              <AttachmentTray entries={entries} remove={index => {
+                setEntries(removeAttachment(entries, index));
+                setComposerError("");
+              }} />
+              {processingMessageId && <small className="attachment-progress" role="status">Processing attachments with Gemini...</small>}
+              <input type="file" hidden multiple ref={picker} accept={acceptFiles}
+                onChange={event => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }} />
+              <button type="button" className="attachment-picker" aria-label="Attach files"
+                title="Choose or drop up to 3 files, 5 MB each, 10 MB total"
+                disabled={sending} onClick={() => picker.current.click()}>
+                <Paperclip size={18} aria-hidden="true" />
+              </button>
               <label className="visually-hidden" htmlFor="chat-message">
                 Message Nexora AI
               </label>
@@ -1470,7 +1669,7 @@ const DashboardPage = () => {
               <button
                 aria-label={sending ? "Stop generating response" : "Send message"}
                 className="chat-composer__send"
-                disabled={!sending && !draft.trim()}
+                disabled={!sending && !readyToSend}
                 onClick={sending ? stopGeneration : undefined}
                 type={sending ? "button" : "submit"}
               >
@@ -1481,11 +1680,6 @@ const DashboardPage = () => {
                 )}
               </button>
             </form>
-            <div className="chat-composer__hint">
-              <span>Enter to send</span>
-              <span className="composer-hint__dot" />
-              <span>Shift + Enter for a new line</span>
-            </div>
           </div>
         </div>
         {selectionAction ? (
@@ -1503,6 +1697,14 @@ const DashboardPage = () => {
             Ask Nexora
           </button>
         ) : null}
+        {activeConversation && insightId === activeConversation.id && (
+          <Deferred inline><InsightsPanel key={activeConversation.id} chat={activeConversation}
+            selection={{ branchId: activeBranchId, selectedVersions: Object.fromEntries(
+              conversationMessages.filter(m => m.versionGroupId && m.status === "complete" &&
+                selectedVersions[m.versionGroupId] === m.id).map(m => [m.versionGroupId, m.id]),
+            ) }} messages={conversationMessages}
+            sending={sending} onClose={() => setInsightId(null)} /></Deferred>
+        )}
       </main>
       <Modal
         description="Only your user messages will be copied to your account. This will permanently save the conversation history; no assistant or system messages can be imported."
@@ -1528,7 +1730,7 @@ const DashboardPage = () => {
           </Button>
         </div>
       </Modal>
-    </AppShell>
+    </>
   );
 };
 

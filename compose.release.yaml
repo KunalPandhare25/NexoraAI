@@ -1,0 +1,13 @@
+# Phase 9.4.5. Apply last, after compose.yaml and compose.ingress.yaml.
+# Registry host must come from the separately approved release record.
+services:
+  frontend:
+    build: !reset null
+    platform: linux/amd64
+    pull_policy: never
+    image: "${NX_RELEASE_REGISTRY:?Approved private registry required}/nx944-frontend@sha256:ba9a1855574b61b8a128af882afa44736ca83eff9331eb1491a425960db03e8d"
+  backend:
+    build: !reset null
+    platform: linux/amd64
+    pull_policy: never
+    image: "${NX_RELEASE_REGISTRY:?Approved private registry required}/nx944-alpine@sha256:a7d9311a8f79ad094ba9c57a13c1211d57fce47a36b62f0c8bf7c85ac3875be5"

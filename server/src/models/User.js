@@ -33,6 +33,7 @@ const userSchema = new mongoose.Schema(
       default: true,
       required: true,
     },
+    sessionVersion: { type: Number, default: 0, min: 0 },
     lastLogin: {
       type: Date,
       default: null,
@@ -41,6 +42,10 @@ const userSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+userSchema.index({ createdAt: 1, isActive: 1 });
+userSchema.index({ createdAt: -1, _id: -1 });
+userSchema.index({ fullName: 1, _id: 1 });
+userSchema.index({ lastLogin: -1, _id: -1 });
 const User = mongoose.models.User || mongoose.model("User", userSchema);
 
 export default User;

@@ -1,3 +1,7 @@
+import { body } from "express-validator";
+import { analyzeSnapshot, parseAnalysis, InsightError } from "../services/insightAnalysis.js";
+import { receiveAttachments } from "../middleware/attachments.js";
+import trustedOrigin from "../middleware/trustedOrigin.middleware.js";
 import { Router } from "express";
 import { createAiController } from "../controllers/ai.controller.js";
 import { createAuthMiddleware } from "../middleware/auth.middleware.js";
@@ -30,6 +34,23 @@ export const createAiRouter = ({
   const controller = createAiController(service, streamTimeouts);
   const authenticate = createAuthMiddleware(authenticationService);
 
+  router.post("/guest/insights", limits.guest, trustedOrigin, allowOnlyAiFields("messages"),
+    guestChatValidators, validateRequest, limits.global, async (req, res) => {
+      res.set("Cache-Control", "private, no-store");
+      // The last user turn requests analysis and is never treated as evidence.
+      const rows = req.body.messages.slice(0, -1).map(({ role, content }, i) =>
+        ({ _id: String(i), role, content, status: "complete" }));
+      try {
+        const snapshot = analyzeSnapshot(rows, {});
+        const response = await service.generateInsights(snapshot.text, { messages: snapshot.messages });
+        const insight = response.analysis ?? parseAnalysis(response.text, snapshot.messages);
+        res.json({ data: { insight: { ...insight, generatedAt: new Date() } } });
+      } catch (error) {
+        if (error instanceof InsightError) return res.status(error.status).json({ message: error.message });
+        res.status(502).json({ message: "Insights generation failed. Please try again." });
+      }
+    });
+
   router.post(
     "/guest/chat",
     limits.guest,
@@ -57,7 +78,11 @@ export const createAiRouter = ({
   router.post(
     "/guest/chat/stream",
     limits.guest,
-    allowOnlyAiFields("messages"),
+    trustedOrigin,
+    receiveAttachments,
+    allowOnlyAiFields("messages", "requestId", "action"),
+    body("requestId").optional().isString().isUUID(4),
+    body("action").optional().isString().isIn(["edit", "regenerate"]),
     guestChatValidators,
     validateRequest,
     limits.global,
@@ -67,6 +92,8 @@ export const createAiRouter = ({
     "/chat/stream",
     authenticate,
     limits.authenticated,
+    trustedOrigin,
+    receiveAttachments,
     allowOnlyAiFields(
       "conversationId",
       "requestId",
@@ -75,6 +102,8 @@ export const createAiRouter = ({
       "action",
       "parentMessageId",
       "branchId",
+      "selectedResponseIds",
+      "contextOptions",
     ),
     authenticatedStreamChatValidators,
     validateRequest,

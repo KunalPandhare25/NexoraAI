@@ -31,6 +31,7 @@ const PUBLIC_STREAM_ERRORS = new Set([
   "AI request is already being processed.",
   "AI request could not be started.",
   "Branch not found.",
+  "Reattach the original files in a new message.",
   "Branch identifier is already in use.",
   "This response has reached its version limit.",
   "This conversation has reached its branch limit.",
@@ -171,6 +172,7 @@ const runStream = async ({
     } else {
       writeEvent(response, "generation-completed", {
         requestId,
+        ...(result?.generationMetadata && { generationMetadata: result.generationMetadata }),
         text: result?.text || "",
         ...(result?.message ? { message: result.message } : {}),
       });
@@ -233,8 +235,7 @@ export const createAiController = (
   },
 
   guestChatStream: async (request, response) => {
-    const requestId = randomUUID();
-    const { messages } = matchedData(request, { locations: ["body"] });
+    const { messages, action, requestId = randomUUID() } = matchedData(request, { locations: ["body"] });
     await runStream({
       request,
       response,
@@ -242,7 +243,7 @@ export const createAiController = (
       totalTimeoutMs,
       idleTimeoutMs,
       generate: ({ signal, onDelta, onStarted }) =>
-        service.streamGuestReply(messages, { signal, onDelta, onStarted }),
+        service.streamGuestReply(messages, { action, requestId, signal, onDelta, onStarted, attachments: request.attachments }),
     });
   },
 
@@ -261,7 +262,7 @@ export const createAiController = (
           {
             requestId: data.requestId,
             action: data.action || "normal",
-            ...(data.content ? { content: data.content } : {}),
+            ...(data.content || request.attachments?.length ? { content: data.content ?? "" } : {}),
             ...(data.selectedReference
               ? { selectedReference: data.selectedReference }
               : {}),
@@ -269,9 +270,10 @@ export const createAiController = (
               ? { parentMessageId: data.parentMessageId }
               : {}),
             ...(data.branchId ? { branchId: data.branchId } : {}),
+            ...(data.contextOptions && { contextOptions: data.contextOptions }),
             ...(data.selectedResponseIds ? { selectedResponseIds: data.selectedResponseIds } : {}),
           },
-          { signal, onDelta, onStarted },
+          { signal, onDelta, onStarted, attachments: request.attachments },
         ),
     });
   },

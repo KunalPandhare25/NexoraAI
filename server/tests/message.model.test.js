@@ -33,3 +33,16 @@ test("validates bounded references and feedback values in the message schema", a
     return true;
   });
 });
+
+test("only validated user attachments permit empty message content", async () => {
+  const conversationId = new mongoose.Types.ObjectId();
+  const attachments = [{ name: "scan.pdf", size: 300, mimeType: "application/pdf" }];
+  const base = { conversationId, role: "user", content: "  " };
+  const valid = new Message({ ...base, attachments });
+  await valid.validate();
+  assert.equal(valid.content, "");
+  for (const values of [{}, { attachments: [] }, { attachments, role: "assistant" },
+    { attachments: [{ ...attachments[0], size: 0 }] }]) {
+    await assert.rejects(new Message({ ...base, ...values }).validate());
+  }
+});

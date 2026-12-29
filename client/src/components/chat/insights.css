@@ -1,0 +1,108 @@
+.insight-body button:not(.button), .insight-panel header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 7px;
+  background: transparent;
+  color: var(--brand-ink);
+  border: 0;
+  border-radius: var(--radius-xs);
+  font: inherit;
+  font-size: var(--type-meta);
+  font-weight: 500;
+  cursor: pointer;
+}
+.insight-body button:not(.button):is(:hover,[aria-pressed="true"]), .insight-panel header button:hover {
+  background: var(--brand-soft);
+}
+.insight-body button:disabled { opacity: .55; cursor: default; }
+.insight-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 0 0 clamp(320px, 30vw, 440px);
+  margin-left: 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.insight-panel header { display: flex; align-items: center; gap: var(--space-2); padding: 14px 18px; color: var(--brand-ink); }
+.insight-panel h2 { font-size: 1.0625rem; font-weight: 600; margin: 0 auto 0 0; color: var(--text-strong); }
+.insight-panel .insight-body { padding: 0 18px 18px; }
+.modal:has(.insight-body) {
+  display: flex; flex-direction: column;
+  width: min(100%, 560px); max-height: 92dvh;
+}
+@media (max-width: 600px) {
+  .modal-backdrop:has(.insight-body) { padding: 0; }
+  .modal:has(.insight-body) {
+    max-height: none; height: 100dvh; width: 100vw;
+    border: none; border-radius: 0;
+  }
+  .modal .insight-body { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+.insight-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--type-control);
+  line-height: 1.55;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.insight-body > * { flex-shrink: 0; }
+.insight-body small { color: var(--text-muted); font-size: var(--type-meta); }
+.insight-body h3 { font-weight: 600; color: var(--text-strong); font-size: var(--type-body); margin: 0 0 8px; }
+.modal .insight-body p, .insight-body p, .insight-body li { margin: 0 0 6px; white-space: pre-wrap; color: inherit; }
+.insight-body ul { padding-left: 16px; margin: 0; }
+.insight-body section { min-width: 0; }
+.insight-body section + section { padding-top: var(--space-1); }
+.insight-body .insight-actions:last-child { padding-bottom: 2px; }
+.insight-body section.insight-actions { border-top: 1px solid var(--line); padding-top: 12px; }
+.insight-body p.insight-stale { color: var(--warning); font-size: var(--type-meta); }
+.insight-body .insight-empty { padding-top: 6px; }
+.insight-body article { padding: 10px 0 0; }
+.insight-body article + article { border-top: 1px solid var(--line); margin-top: 6px; }
+.insight-body article strong { font-weight: 500; }
+.insight-body article[data-status="completed"] strong { text-decoration: line-through; color: var(--text-muted); }
+.insight-body article[data-status="dismissed"] { color: var(--text-muted); }
+.insight-body article label { display: flex; align-items: baseline; gap: var(--space-2); cursor: pointer; }
+.insight-body article small { display: block; margin: 5px 0; }
+.insight-body input, .insight-body progress { accent-color: var(--brand); }
+.insight-body input { flex-shrink: 0; width: 15px; height: 15px; }
+.insight-body progress { display: block; width: 100%; height: 4px; margin: 6px 0 12px; }
+@media (forced-colors: none) {
+  .insight-body progress { appearance: none; border: none; border-radius: 4px; overflow: hidden; background: var(--line); }
+  .insight-body progress::-webkit-progress-bar { background: var(--line); }
+  .insight-body progress::-webkit-progress-value { background: var(--brand); }
+  .insight-body progress::-moz-progress-bar { background: var(--brand); }
+}
+.insight-empty svg { color: var(--brand-ink); }
+.insight-body [role="alert"] { color: var(--danger); }
+.insight-actions, .insight-filters, .insight-sources, .insight-actions .button span {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.insight-actions { justify-content: space-between; }
+.insight-body .button { font-size: var(--type-nav); font-weight: 500; min-height: 32px; padding: 4px 10px; }
+.insight-body .button--secondary { background: transparent; color: var(--text); box-shadow: none; border-color: var(--line); }
+.insight-body .insight-filters { gap: 2px; }
+.insight-body .insight-filters button:not([aria-pressed="true"]) { color: var(--text-muted); }
+.insight-body .insight-sources button { padding-inline: 0; }
+.insight-body .insight-actions select { font-size: var(--type-nav); max-width: 100%; }
+.insight-body input { margin: 0; }
+.insight-body .insight-actions > button[aria-label="Delete insights"] { color: var(--text-muted); }
+.insight-body .insight-actions > button[aria-label="Delete insights"]:hover { color: var(--danger); background: var(--danger-soft); }
+.insight-filters button { text-transform: capitalize; }
+.insight-actions select {
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-xs);
+  background: var(--surface); color: var(--text); font: inherit;
+}
+@media (max-width: 590px) {
+  .insight-body button:not(.button) { min-height: 38px; }
+}

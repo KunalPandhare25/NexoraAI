@@ -279,3 +279,73 @@ test("conversation routes require auth, bind ownership to the session, and rejec
     false,
   );
 });
+
+test("pin endpoint requires the owner, a valid ID and only a boolean isPinned", async t => {
+  const service = createConversationService();
+  const { server, baseUrl } = await startTestServer(createAuthService(), service);
+  t.after(() => server.close());
+  await service.createConversation(userA.id, { title: "Plan" });
+  const patch = (body, token = "user-a-token", id = validConversationId) =>
+    fetch(baseUrl + "/" + id + "/pin", {
+      method: "PATCH",
+      headers: token ? authHeaders(token, true) : { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  assert.equal((await patch({ isPinned: true }, null)).status, 401);
+  assert.equal((await patch({ isPinned: true }, "user-b-token")).status, 404);
+  assert.equal((await patch({ isPinned: true }, "user-a-token", "invalid")).status, 400);
+  for (const input of [{}, { isPinned: "true" }, { isPinned: 1 }, { isPinned: null },
+    { isPinned: true, pinnedAt: 123 }, { isPinned: false, userId: userB.id }, { title: "New" }]) {
+    assert.equal((await patch(input)).status, 400);
+  }
+  for (const isPinned of [true, true, false]) {
+    const response = await patch({ isPinned });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.conversation.isPinned, isPinned);
+  }
+});
+
+test("archive endpoint enforces ownership, authentication, boolean body and valid IDs", async t => {
+  const service = createConversationService();
+  const { server, baseUrl } = await startTestServer(createAuthService(), service);
+  t.after(() => server.close());
+  await service.createConversation(userA.id, { title: "Archive test" });
+  const patch = (body, token = "user-a-token", id = validConversationId) =>
+    fetch(baseUrl + "/" + id + "/archive", {
+      method: "PATCH", body: JSON.stringify(body),
+      headers: token ? authHeaders(token, true) : { "Content-Type": "application/json" },
+    });
+  assert.equal((await patch({ isArchived: true }, null)).status, 401);
+  assert.equal((await patch({ isArchived: true }, "user-b-token")).status, 404);
+  assert.equal((await patch({ isArchived: true }, "user-a-token", "bad")).status, 400);
+  for (const body of [{}, [], { isArchived: "false" }, { isArchived: null }, { isArchived: 1 },
+    { isArchived: true, isPinned: false }, { isArchived: true, archivedAt: 100 },
+    { isArchived: false, userId: userB.id }]) {
+    assert.equal((await patch(body)).status, 400);
+  }
+  for (const isArchived of [true, false]) {
+    const response = await patch({ isArchived });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.conversation.isArchived, isArchived);
+  }
+});
+
+test("Context Lens availability uses the session owner and is never cached", async t => {
+  const { server, baseUrl } = await startTestServer(createAuthService(), {
+    contextAvailability(userId, id) {
+      assert.equal(id, validConversationId);
+      if (userId !== userA.id) throw Object.assign(new Error("hidden"), { statusCode: 404 });
+      return { projectId: null, files: [] };
+    },
+  });
+  t.after(() => server.close());
+  const url = baseUrl + "/" + validConversationId + "/context-options";
+  assert.equal((await fetch(url)).status, 401);
+  const denied = await fetch(url, { headers: authHeaders("user-b-token") });
+  assert.equal(denied.status, 404);
+  assert.doesNotMatch(await denied.text(), /hidden/);
+  const response = await fetch(url, { headers: authHeaders("user-a-token") });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.deepEqual((await response.json()).data, { projectId: null, files: [] });
+});

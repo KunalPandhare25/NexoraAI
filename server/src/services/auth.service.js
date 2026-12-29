@@ -71,7 +71,7 @@ export const createAuthService = ({
       Date.now() + env.refreshTokenExpiresSeconds * 1000,
     );
     const accessToken = jwt.sign(
-      { sub: String(user._id) },
+      { sub: String(user._id), sv: user.sessionVersion ?? 0 },
       env.jwtAccessSecret,
       {
         algorithm: "HS256",
@@ -82,6 +82,7 @@ export const createAuthService = ({
     );
 
     const session = await RefreshSessionModel.create({
+      sessionVersion: user.sessionVersion ?? 0,
       userId: user._id,
       familyId,
       tokenHash: hashToken(refreshToken),
@@ -114,6 +115,7 @@ export const createAuthService = ({
       return withSafeErrors(
         async () => {
           const user = await UserModel.create({
+            role: "user",
             fullName: fullName.trim(),
             email: email.trim().toLowerCase(),
             passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS),
@@ -125,7 +127,7 @@ export const createAuthService = ({
       );
     },
 
-    async login({ email, password }) {
+    async login({ email, password }, record) {
       return withSafeErrors(async () => {
         const user = await UserModel.findOne({
           email: email.trim().toLowerCase(),
@@ -134,6 +136,8 @@ export const createAuthService = ({
         const passwordMatches = await bcrypt.compare(password, passwordHash);
 
         if (!user || !passwordMatches || !user.isActive) {
+          if (user && passwordMatches && !user.isActive) record?.("suspended_login", user._id);
+          else record?.("login_failed");
           throw httpError(401, "Invalid email or password.");
         }
 
@@ -142,6 +146,13 @@ export const createAuthService = ({
 
         return createTokenSet(user);
       });
+    },
+
+    async verifyAdminCsrf(userId, token) {
+      if (typeof token !== "string" || token.length < 32 || token.length > 256) return false;
+      return Boolean(await RefreshSessionModel.exists({
+        userId, csrfTokenHash: hashToken(token), revokedAt: null, expiresAt: { $gt: new Date() },
+      }));
     },
 
     async getRefreshSession(refreshToken, csrfCookie, csrfHeader) {
@@ -204,13 +215,14 @@ export const createAuthService = ({
       });
     },
 
-    async rotateRefreshToken(session, refreshToken) {
+    async rotateRefreshToken(session, refreshToken, record) {
       return withSafeErrors(async () => {
         if (!session || session.tokenHash !== hashToken(refreshToken)) {
           throw httpError(401, "Invalid or expired session.");
         }
 
         if (session.revokedAt) {
+          record?.("replay", session.userId);
           await revokeFamily(session);
           throw httpError(401, "Invalid or expired session.");
         }
@@ -225,7 +237,7 @@ export const createAuthService = ({
         }
 
         const user = await UserModel.findById(session.userId);
-        if (!user || !user.isActive) {
+        if (!user || !user.isActive || (session.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
           await revokeFamily(session);
           throw httpError(401, "Invalid or expired session.");
         }
@@ -247,6 +259,7 @@ export const createAuthService = ({
         );
 
         if (!revokedSession) {
+          record?.("replay", session.userId);
           await revokeFamily(session);
           throw httpError(401, "Invalid or expired session.");
         }
@@ -280,13 +293,17 @@ export const createAuthService = ({
         throw httpError(401, "Authentication required.");
       }
 
-      if (!payload || typeof payload.sub !== "string") {
+      if (!payload || typeof payload.sub !== "string" || !Number.isSafeInteger(payload.exp)) {
         throw httpError(401, "Authentication required.");
       }
 
       return withSafeErrors(async () => {
-        const user = await UserModel.findById(payload.sub);
-        if (!user || !user.isActive) {
+        const lookup = UserModel.findById(payload.sub,
+          "fullName email role isActive sessionVersion lastLogin createdAt updatedAt");
+        const user = await (lookup.lean ? lookup.lean() : lookup);
+        // Match schema defaults on legacy rows. Explicit null stays inactive.
+        if (user) UserModel.applyDefaults?.(user);
+        if (!user || user.isActive !== true || (payload.sv ?? 0) !== (user.sessionVersion ?? 0)) {
           throw httpError(401, "Authentication required.");
         }
         return publicUser(user);

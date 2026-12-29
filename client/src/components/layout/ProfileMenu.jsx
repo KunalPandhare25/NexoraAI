@@ -1,4 +1,5 @@
-import { ChevronDown, LogOut, Settings2, UserRound } from "lucide-react";
+import { ChevronDown, LogOut, Settings2, UserRound, Shield } from "lucide-react";
+import api from "../../services/api.js";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -10,9 +11,18 @@ const initialsFor = (name = "") =>
     .map((part) => part[0]?.toUpperCase())
     .join("") || "N";
 
-const ProfileMenu = ({ user, onLogout }) => {
+const ProfileMenu = ({ user, onLogout, administration = false }) => {
+  const [verified, setVerified] = useState(null);
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
+  useEffect(() => {
+    if (!open || administration || user.role !== "admin") return;
+    const controller = new AbortController();
+    api.get("/admin/me", { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted && data.data.role === "admin") setVerified(user.id);
+    }).catch(() => {});
+    return () => { controller.abort(); setVerified(null); };
+  }, [open, administration, user.id, user.role]);
 
   useEffect(() => {
     const closeOnOutsideClick = (event) => {
@@ -53,6 +63,11 @@ const ProfileMenu = ({ user, onLogout }) => {
               {user.role === "admin" ? "Administrator" : "Personal account"}
             </span>
           </div>
+          {!administration && user.role === "admin" && verified === user.id && (
+            <Link className="profile-dropdown__link" role="menuitem" to="/admin" onClick={() => setOpen(false)}>
+              <Shield size={16} /> Admin Dashboard
+            </Link>
+          )}
           <Link
             className="profile-dropdown__link"
             onClick={() => setOpen(false)}
@@ -60,7 +75,7 @@ const ProfileMenu = ({ user, onLogout }) => {
             to="/settings"
           >
             <Settings2 aria-hidden="true" size={16} />
-            Account settings
+            Settings
           </Link>
           <button
             className="profile-dropdown__action"

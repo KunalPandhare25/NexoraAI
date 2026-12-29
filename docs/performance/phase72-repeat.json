@@ -1,0 +1,478 @@
+{
+  "node": "v26.13.1",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12450HX",
+  "runs": [
+    {
+      "concurrency": 1,
+      "total": 84,
+      "errors": 0,
+      "avg": 4.31,
+      "median": 1.97,
+      "p95": 13.88,
+      "rps": 232.02,
+      "queries": 336,
+      "hydrated": 0,
+      "aggregations": 112,
+      "aggregateMs": 209.43,
+      "cpuPercent": 138.11,
+      "loopP95": 11.47,
+      "initial": [
+        39029544,
+        154263552
+      ],
+      "end": [
+        60284520,
+        187416576
+      ],
+      "afterGC": [
+        40184896,
+        186200064
+      ],
+      "routes": {
+        "auth/me": {
+          "queries": 1,
+          "avg": 1.4,
+          "median": 1.19,
+          "p95": 2.68
+        },
+        "conversations": {
+          "queries": 2,
+          "avg": 1.85,
+          "median": 1.69,
+          "p95": 2.6
+        },
+        "conversations/000000000000000000000064/messages": {
+          "queries": 4,
+          "avg": 2.29,
+          "median": 2.09,
+          "p95": 2.95
+        },
+        "projects": {
+          "queries": 3,
+          "avg": 1.6,
+          "median": 1.6,
+          "p95": 2.03
+        },
+        "conversations/search": {
+          "queries": 2,
+          "avg": 17.93,
+          "median": 14.21,
+          "p95": 29.32
+        },
+        "bookmarks": {
+          "queries": 2,
+          "avg": 2.2,
+          "median": 2.17,
+          "p95": 2.67
+        },
+        "admin/overview": {
+          "queries": 8,
+          "avg": 1.76,
+          "median": 1.68,
+          "p95": 2.17
+        },
+        "admin/analytics?range=7": {
+          "queries": 14,
+          "avg": 8.58,
+          "median": 8.17,
+          "p95": 11.73
+        },
+        "admin/ai-analytics?range=7": {
+          "queries": 4,
+          "avg": 8.76,
+          "median": 8.29,
+          "p95": 10.57
+        },
+        "admin/system/health": {
+          "queries": 1,
+          "avg": 1.5,
+          "median": 1.43,
+          "p95": 1.79
+        },
+        "admin/security/events": {
+          "queries": 2,
+          "avg": 1.82,
+          "median": 1.8,
+          "p95": 2.23
+        },
+        "admin/security/overview": {
+          "queries": 5,
+          "avg": 1.97,
+          "median": 1.97,
+          "p95": 2.26
+        }
+      },
+      "micro": {
+        "memory": {
+          "avg": 0.43,
+          "median": 0.42,
+          "p95": 0.57
+        },
+        "passages": {
+          "avg": 0.78,
+          "median": 0.74,
+          "p95": 1.01
+        },
+        "mockedAI": {
+          "avg": 0.02,
+          "median": 0.01,
+          "p95": 0.03
+        }
+      }
+    },
+    {
+      "concurrency": 5,
+      "total": 84,
+      "errors": 0,
+      "avg": 21.03,
+      "median": 19.72,
+      "p95": 36.27,
+      "rps": 235.33,
+      "queries": 336,
+      "hydrated": 0,
+      "aggregations": 112,
+      "aggregateMs": 216.35,
+      "cpuPercent": 140.08,
+      "loopP95": 30.03,
+      "initial": [
+        38988440,
+        157716480
+      ],
+      "end": [
+        50364912,
+        187453440
+      ],
+      "afterGC": [
+        40393176,
+        186417152
+      ],
+      "routes": {
+        "auth/me": {
+          "queries": 1,
+          "avg": 14.75,
+          "median": 9.42,
+          "p95": 36.37
+        },
+        "conversations": {
+          "queries": 2,
+          "avg": 16.64,
+          "median": 8.92,
+          "p95": 36.93
+        },
+        "conversations/000000000000000000000064/messages": {
+          "queries": 4,
+          "avg": 17.86,
+          "median": 19.44,
+          "p95": 32.54
+        },
+        "projects": {
+          "queries": 3,
+          "avg": 24.39,
+          "median": 25.87,
+          "p95": 36.15
+        },
+        "conversations/search": {
+          "queries": 2,
+          "avg": 28.6,
+          "median": 28.94,
+          "p95": 36.23
+        },
+        "bookmarks": {
+          "queries": 2,
+          "avg": 28.93,
+          "median": 28.92,
+          "p95": 36.74
+        },
+        "admin/overview": {
+          "queries": 8,
+          "avg": 27.85,
+          "median": 25.91,
+          "p95": 36.28
+        },
+        "admin/analytics?range=7": {
+          "queries": 14,
+          "avg": 27.8,
+          "median": 25.85,
+          "p95": 36.21
+        },
+        "admin/ai-analytics?range=7": {
+          "queries": 4,
+          "avg": 23.12,
+          "median": 19.86,
+          "p95": 35.08
+        },
+        "admin/system/health": {
+          "queries": 1,
+          "avg": 19.06,
+          "median": 19.55,
+          "p95": 33.95
+        },
+        "admin/security/events": {
+          "queries": 2,
+          "avg": 12.39,
+          "median": 11.16,
+          "p95": 19.72
+        },
+        "admin/security/overview": {
+          "queries": 5,
+          "avg": 10.92,
+          "median": 9.37,
+          "p95": 18.17
+        }
+      },
+      "micro": {
+        "memory": {
+          "avg": 0.44,
+          "median": 0.39,
+          "p95": 0.61
+        },
+        "passages": {
+          "avg": 0.78,
+          "median": 0.75,
+          "p95": 1
+        },
+        "mockedAI": {
+          "avg": 0.01,
+          "median": 0.01,
+          "p95": 0.03
+        }
+      }
+    },
+    {
+      "concurrency": 10,
+      "total": 84,
+      "errors": 0,
+      "avg": 40.44,
+      "median": 40.09,
+      "p95": 60.11,
+      "rps": 241.04,
+      "queries": 336,
+      "hydrated": 0,
+      "aggregations": 112,
+      "aggregateMs": 205.56,
+      "cpuPercent": 165.86,
+      "loopP95": 39.68,
+      "initial": [
+        39026344,
+        161927168
+      ],
+      "end": [
+        73046760,
+        186916864
+      ],
+      "afterGC": [
+        40521424,
+        185540608
+      ],
+      "routes": {
+        "auth/me": {
+          "queries": 1,
+          "avg": 41.41,
+          "median": 39.34,
+          "p95": 59.98
+        },
+        "conversations": {
+          "queries": 2,
+          "avg": 41.41,
+          "median": 39.31,
+          "p95": 60.33
+        },
+        "conversations/000000000000000000000064/messages": {
+          "queries": 4,
+          "avg": 41.28,
+          "median": 40.09,
+          "p95": 56.65
+        },
+        "projects": {
+          "queries": 3,
+          "avg": 41.28,
+          "median": 40.04,
+          "p95": 57.27
+        },
+        "conversations/search": {
+          "queries": 2,
+          "avg": 43.29,
+          "median": 40.34,
+          "p95": 58.64
+        },
+        "bookmarks": {
+          "queries": 2,
+          "avg": 42.99,
+          "median": 40.25,
+          "p95": 57.69
+        },
+        "admin/overview": {
+          "queries": 8,
+          "avg": 42.32,
+          "median": 41.79,
+          "p95": 60.11
+        },
+        "admin/analytics?range=7": {
+          "queries": 14,
+          "avg": 42.26,
+          "median": 41.77,
+          "p95": 60.88
+        },
+        "admin/ai-analytics?range=7": {
+          "queries": 4,
+          "avg": 39.49,
+          "median": 41.81,
+          "p95": 61.72
+        },
+        "admin/system/health": {
+          "queries": 1,
+          "avg": 39.5,
+          "median": 41.83,
+          "p95": 62.33
+        },
+        "admin/security/events": {
+          "queries": 2,
+          "avg": 34.99,
+          "median": 39.14,
+          "p95": 49.23
+        },
+        "admin/security/overview": {
+          "queries": 5,
+          "avg": 35.09,
+          "median": 39.37,
+          "p95": 49.25
+        }
+      },
+      "micro": {
+        "memory": {
+          "avg": 0.45,
+          "median": 0.44,
+          "p95": 0.55
+        },
+        "passages": {
+          "avg": 0.86,
+          "median": 0.79,
+          "p95": 1.23
+        },
+        "mockedAI": {
+          "avg": 0.01,
+          "median": 0.01,
+          "p95": 0.03
+        }
+      }
+    },
+    {
+      "concurrency": 25,
+      "total": 84,
+      "errors": 0,
+      "avg": 99.65,
+      "median": 102.94,
+      "p95": 130.8,
+      "rps": 233.25,
+      "queries": 336,
+      "hydrated": 0,
+      "aggregations": 112,
+      "aggregateMs": 212.55,
+      "cpuPercent": 147.72,
+      "loopP95": 86.7,
+      "initial": [
+        39001872,
+        159784960
+      ],
+      "end": [
+        71019472,
+        188133376
+      ],
+      "afterGC": [
+        40780584,
+        186945536
+      ],
+      "routes": {
+        "auth/me": {
+          "queries": 1,
+          "avg": 107.9,
+          "median": 105,
+          "p95": 129.1
+        },
+        "conversations": {
+          "queries": 2,
+          "avg": 105.93,
+          "median": 104.24,
+          "p95": 129.61
+        },
+        "conversations/000000000000000000000064/messages": {
+          "queries": 4,
+          "avg": 103.09,
+          "median": 103.71,
+          "p95": 120.87
+        },
+        "projects": {
+          "queries": 3,
+          "avg": 96.1,
+          "median": 103.04,
+          "p95": 121.47
+        },
+        "conversations/search": {
+          "queries": 2,
+          "avg": 98.01,
+          "median": 102.57,
+          "p95": 126.59
+        },
+        "bookmarks": {
+          "queries": 2,
+          "avg": 95.88,
+          "median": 102.06,
+          "p95": 122.08
+        },
+        "admin/overview": {
+          "queries": 8,
+          "avg": 99.97,
+          "median": 103.77,
+          "p95": 130.8
+        },
+        "admin/analytics?range=7": {
+          "queries": 14,
+          "avg": 99.91,
+          "median": 103.39,
+          "p95": 131.32
+        },
+        "admin/ai-analytics?range=7": {
+          "queries": 4,
+          "avg": 99.88,
+          "median": 102.94,
+          "p95": 131.85
+        },
+        "admin/system/health": {
+          "queries": 1,
+          "avg": 99.86,
+          "median": 102.55,
+          "p95": 132.38
+        },
+        "admin/security/events": {
+          "queries": 2,
+          "avg": 94.63,
+          "median": 99.27,
+          "p95": 122.47
+        },
+        "admin/security/overview": {
+          "queries": 5,
+          "avg": 94.69,
+          "median": 98.95,
+          "p95": 123.05
+        }
+      },
+      "micro": {
+        "memory": {
+          "avg": 0.47,
+          "median": 0.44,
+          "p95": 0.62
+        },
+        "passages": {
+          "avg": 0.8,
+          "median": 0.76,
+          "p95": 0.92
+        },
+        "mockedAI": {
+          "avg": 0.02,
+          "median": 0.01,
+          "p95": 0.05
+        }
+      }
+    }
+  ]
+}

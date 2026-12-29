@@ -1,0 +1,31 @@
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS dependencies
+WORKDIR /app/server
+ENV NODE_ENV=production
+COPY server/package.json server/package-lock.json ./
+RUN npm ci --omit=dev --include=optional --no-audit --no-fund && npm cache clean --force
+
+# Populate a clean root with the library dependency closure and APK inventory.
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS libraries
+RUN apk --root /runtime --initdb --no-cache --keys-dir /etc/apk/keys \
+    --repositories-file /etc/apk/repositories add musl libstdc++ ca-certificates-bundle && \
+    cp /etc/alpine-release /runtime/etc/ && cp -L /etc/os-release /runtime/etc/os-release && \
+    mkdir -p /runtime/tmp && chmod 1777 /runtime/tmp
+
+FROM dependencies AS production
+# npm can install both Linux variants from the cross-platform lockfile.
+RUN node -e "require('node:fs').rmSync('node_modules/@napi-rs/canvas-linux-x64-gnu',{recursive:true,force:true})"
+
+FROM scratch
+COPY --from=libraries /runtime/ /
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
+WORKDIR /app/server
+ENV NODE_ENV=production PATH=/usr/local/bin
+COPY --from=production /app/server/node_modules/ ./node_modules/
+COPY server/package.json ./
+COPY shared/ ../shared/
+COPY server/src/ ./src/
+USER 65532:65532
+RUN ["/usr/local/bin/node", "-e", "const c=require('@napi-rs/canvas').createCanvas(8,8); c.getContext('2d').fillRect(0,0,8,8); if(!c.toBuffer('image/png').length || !Object.keys(require.cache).some(p=>p.endsWith('musl.node'))) process.exit(1)"]
+EXPOSE 5000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 CMD ["node","-e","fetch('http://127.0.0.1:5000/health',{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+CMD ["node", "src/server.js"]

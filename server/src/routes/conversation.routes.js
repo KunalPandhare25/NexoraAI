@@ -1,4 +1,6 @@
+import trustedOrigin from "../middleware/trustedOrigin.middleware.js";
 import { Router } from "express";
+import { body } from "express-validator";
 import { createConversationController } from "../controllers/conversation.controller.js";
 import { createAuthMiddleware } from "../middleware/auth.middleware.js";
 import {
@@ -27,10 +29,24 @@ export const createConversationRouter = ({
 
   router.use(authenticate);
 
+  router.get("/:id/context-options", conversationIdValidator, validateRequest, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    try {
+      res.json({ data: await service.contextAvailability(req.authUser.id, req.params.id) });
+    } catch (error) {
+      res.status(error.statusCode === 404 ? 404 : 500).json({ message: "Conversation context unavailable." });
+    }
+  });
+
+  router.post("/search", trustedOrigin, controller.search);
+  router.get("/:id/messages/:messageId", conversationIdValidator, messageIdValidator,
+    validateRequest, controller.searchMessage);
+
   router.get("/", conversationListValidators, validateRequest, controller.list);
   router.post(
     "/",
-    allowOnlyConversationFields("title"),
+    trustedOrigin,
+    allowOnlyConversationFields("title", "projectId"),
     createConversationValidators,
     validateRequest,
     controller.create,
@@ -71,6 +87,34 @@ export const createConversationRouter = ({
     conversationIdValidator,
     validateRequest,
     controller.get,
+  );
+  router.patch(
+    "/:id/project",
+    trustedOrigin,
+    conversationIdValidator,
+    allowOnlyConversationFields("projectId"),
+    body("projectId").custom(value => value === null ||
+      (typeof value === "string" && /^[a-f\d]{24}$/i.test(value))).withMessage("Invalid project ID."),
+    validateRequest,
+    controller.moveProject,
+  );
+  router.patch(
+    "/:id/archive",
+    trustedOrigin,
+    conversationIdValidator,
+    allowOnlyConversationFields("isArchived"),
+    updateConversationValidators,
+    validateRequest,
+    controller.update,
+  );
+  router.patch(
+    "/:id/pin",
+    trustedOrigin,
+    conversationIdValidator,
+    allowOnlyConversationFields("isPinned"),
+    updateConversationValidators,
+    validateRequest,
+    controller.update,
   );
   router.patch(
     "/:id",

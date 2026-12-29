@@ -1,0 +1,262 @@
+[data-color="violet"] { --project-accent: var(--brand); }
+[data-color="blue"] { --project-accent: var(--project-blue); }
+[data-color="teal"] { --project-accent: var(--project-teal); }
+[data-color="amber"] { --project-accent: var(--warning); }
+[data-color="rose"] { --project-accent: var(--danger); }
+.project-icon { color: var(--project-accent); flex-shrink: 0; }
+.project-sidebar { margin-bottom: var(--space-3); }
+.project-heading, .project-row, .project-row > a, .project-choices, .project-workspace header {
+  display: flex;
+  align-items: center;
+}
+.project-heading { justify-content: space-between; margin-bottom: 1px; }
+.project-heading .sidebar-section-label { margin: 0; }
+.project-heading button, .project-row > button, .project-choices button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 30px;
+  flex-shrink: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+  background: transparent;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+}
+.project-row { position: relative; min-width: 0; border-radius: var(--radius-xs); }
+.project-row > a {
+  flex: 1;
+  min-width: 0;
+  min-height: 33px;
+  text-decoration: none;
+  color: var(--text);
+  gap: var(--space-2);
+  font-size: var(--type-nav);
+  font-weight: 450;
+}
+.project-row > a svg { flex: none; color: var(--text-muted); }
+.project-row > button:first-child { width: 24px; padding: 0; }
+.project-row > a span, .project-chat > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.project-row > button[aria-expanded="true"]:first-child svg { transform: rotate(90deg); }
+.project-row .conversation-action-menu { width: min(100%, 180px); }
+.project-heading button:hover, .project-actions:hover,
+.project-choices button:hover, .project-chat:hover {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.project-nested { margin: 2px 0 6px 15px; padding-left: 5px; border-left: 1px solid var(--line); }
+.project-sidebar small, .project-more, .project-error button {
+  display: block;
+  padding: 6px 10px;
+  font-size: var(--type-meta);
+  color: var(--text-muted);
+}
+.project-more, .project-error button {
+  color: var(--brand-ink);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.project-error { color: var(--danger); font-size: var(--type-control); }
+.modal:has(.project-form) { max-height: 92dvh; overflow-y: auto; }
+.project-form, .project-form label { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+.project-form { margin-top: 18px; font-size: var(--type-body); }
+.project-form label { gap: 6px; }
+.project-form input:not([type="checkbox"]), .project-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--surface-soft);
+  font: inherit;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+.project-choices { gap: 6px; flex-wrap: wrap; }
+.project-choices > span { min-width: 52px; }
+.project-choices button { width: 32px; height: 32px; }
+.project-choices button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); }
+.project-swatch { width: 16px; height: 16px; border-radius: 50%; background: var(--project-accent); }
+.project-workspace {
+  width: min(100%, 880px);
+  margin-inline: auto;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.project-workspace header { gap: var(--space-4); flex-wrap: wrap; align-items: flex-start; }
+.project-identity { flex: 1 1 17rem; min-width: 0; }
+.project-identity h1, .project-tools, .project-tools .button > span, .project-search-trigger,
+.project-filter, .project-summary, .project-summary [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.project-identity h1 { margin: 0; font-size: 1.35rem; font-weight: 600; letter-spacing: normal; line-height: 1.5; }
+.project-identity h1 svg, .project-tools svg, .project-filter svg { flex: none; }
+.project-identity p, .project-workspace section > p {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+.project-workspace section > p { padding-block: var(--space-6); text-align: center; }
+.project-tools { flex-wrap: wrap; }
+.project-tools .action-options button { font-weight: 500; }
+.project-tools .action-options .project-remove { color: var(--danger); }
+.project-tools .action-options .project-remove:hover { background: var(--danger-soft); }
+.project-tools .action-options button:nth-child(4) { border-top: 1px solid var(--line); border-radius: 0; }
+.project-tools .action-options svg { color: inherit; }
+.project-tools .button { font-size: var(--type-nav); font-weight: 500; min-height: 36px; }
+.project-search-trigger, .project-summary button {
+  background: transparent;
+  color: var(--text-muted);
+  border: none;
+  font-size: var(--type-nav);
+  padding: 6px 9px;
+  min-height: 34px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.project-search-trigger:hover, .project-summary button:hover { background: var(--surface); color: var(--text); }
+.project-summary {
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin: var(--space-6) 0 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: var(--type-meta);
+}
+.project-summary [role="group"] { gap: 2px; }
+.project-summary [aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 500; }
+.project-filter {
+  margin-left: auto;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.project-filter input { width: 11rem; min-width: 0; font-size: var(--type-nav); background: none; border: 0; color: var(--text); }
+.project-filter:focus-within { outline: var(--focus-ring); }
+.project-filter input:focus { outline: none; }
+.project-workspace .archive-entry, .project-chat {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: var(--space-3) var(--space-2);
+}
+.project-chat {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  font-size: var(--type-title);
+}
+.project-chat:hover { background: var(--surface); color: var(--text); }
+.project-chat svg, .project-chat time { font-size: var(--type-meta); color: var(--text-muted); }
+.project-workspace .archive-entry strong { font-weight: 500; }
+.project-workspace .archive-entry > div { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .project-identity { flex-basis: 100%; }
+  .project-tools { width: 100%; }
+  .project-tools .button { margin-left: auto; }
+  .project-filter { width: 100%; }
+  .project-filter input { flex: 1; }
+  .project-tools button, .project-summary button { min-height: 40px; }
+}
+.instructions-active {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.modal:has(.instructions-form) { width: min(100%, 520px); }
+.instructions-form .instructions-toggle, .instructions-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+@media (forced-colors: none) {
+  .instructions-toggle input[role="switch"] {
+    appearance: none;
+    flex: none;
+    width: 36px;
+    height: var(--icon-md);
+    padding: 2px;
+    border-radius: 99px;
+    background: var(--text-muted);
+    cursor: pointer;
+  }
+  .instructions-toggle input[role="switch"]::before {
+    content: "";
+    display: block;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    border-radius: 50%;
+    background: var(--on-brand);
+    transition: transform var(--motion-fast) ease;
+  }
+  .instructions-toggle input:checked { background: var(--brand); }
+  .instructions-toggle input:checked::before { transform: translateX(16px); }
+}
+.instructions-form textarea { line-height: 1.5; min-height: 120px; }
+.instructions-meta { justify-content: space-between; font-size: var(--type-meta); margin-top: -6px; }
+.instructions-meta, .instructions-form small { color: var(--text-muted); }
+.instructions-meta button { border: 0; background: transparent; color: var(--brand-ink); cursor: pointer; }
+.instructions-meta button:disabled { color: var(--text-muted); cursor: default; }
+@media (pointer: coarse) {
+  .project-heading button, .project-row > button, .project-choices button { min-width: 36px; min-height: 42px; }
+}
+@media (max-width: 480px) {
+  .project-choices > span { width: 100%; }
+  .project-chat { gap: var(--space-2); padding: var(--space-3); }
+}
+
+.memory-list { max-height: 28vh; overflow: auto; }
+.memory-list label { padding: 6px 0; overflow-wrap: anywhere; }
+.memory-list input { flex-shrink: 0; }
+
+.modal:has(.project-form, .project-files, .context-lens, .insight-body) {
+  padding: clamp(16px, 3vw, 24px);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.modal:has(.project-form, .project-files, .context-lens, .insight-body) > h2 {
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: normal;
+  margin-bottom: var(--space-4);
+}
+.modal:has(.project-form, .project-files) .modal__actions {
+  flex-wrap: wrap;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.modal:has(.project-form, .project-files) .modal__actions .button {
+  min-height: 36px;
+  font-size: var(--type-nav);
+  padding: 6px 14px;
+  font-weight: 500;
+}
+.instructions-form { gap: var(--space-3); }
+.instructions-form strong, .project-files strong { font-weight: 500; }
+.instructions-form small { font-size: var(--type-meta); }
+.instructions-form .instructions-toggle { cursor: pointer; min-height: 32px; }
+.instructions-toggle [role="switch"] { order: 1; margin-left: auto; }
+.instructions-form .memory-heading { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.memory-list { scrollbar-width: thin; }
+.memory-list label + label { border-top: 1px solid var(--line); }
+.memory-list input { accent-color: var(--brand); }
+.instructions-form textarea { background: var(--surface); font-weight: 400; }

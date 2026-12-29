@@ -1,22 +1,35 @@
+import api from "../../services/api.js";
+import { projectPath } from "../../services/projects.js";
+import ExportDialog from "../chat/ExportDialog.jsx";
+import Deferred from "../common/Deferred.jsx";
+import ProjectSidebar from "../projects/ProjectSidebar.jsx";
+import { ChatActivator, ConversationDrag, Destination, MoveDialog } from "../projects/ConversationDrag.jsx";
+import { groupChats, visibleChats } from "../../services/sidebarChats.js";
 import {
   Archive,
+  Download,
+  FolderInput,
+  Share2,
+  Bookmark,
+  ArchiveRestore,
   AlignLeft,
   Check,
   ChevronDown,
   LoaderCircle,
-  MessageSquareText,
+  PanelLeftClose,
+  PanelLeftOpen,
   MoreHorizontal,
   Pin,
   Plus,
   RotateCw,
   Search,
-  Settings2,
+  Settings,
   Trash2,
   X,
   Pencil,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { lazy, useEffect, useMemo, useState } from "react";
+import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import Button from "../common/Button.jsx";
 import BrandLogo from "../common/BrandLogo.jsx";
 import Modal from "../common/Modal.jsx";
@@ -26,20 +39,40 @@ import useConversations from "../../hooks/useConversations.js";
 import useToast from "../../hooks/useToast.js";
 import ProfileMenu from "./ProfileMenu.jsx";
 
-const AppShell = ({ children, className = "" }) => {
+const ChatSearch = lazy(() => import("../chat/ChatSearch.jsx"));
+
+const ShareDialog = lazy(() => import("../chat/ShareDialog.jsx"));
+const SearchFile = lazy(() => import("../projects/ProjectFiles.jsx").then(m => ({ default: m.SearchFile })));
+
+const AppShell = ({ children, chatAction, chatTitle, className = "" }) => {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("nexora-sidebar-collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [search, setSearch] = useState("");
+  const { projectId } = useParams();
+  const [searchFile, setSearchFile] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [exporting, setExporting] = useState(null);
+  const [sharing, setSharing] = useState(null);
+  const [relocating, setRelocating] = useState(null);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const { user, isAuthenticated, logout, getErrorMessage } = useAuth();
   const {
     conversations,
+    exportSelections,
     historyConversationIds,
     historyLoading,
     historyError,
     historyPagination,
     activeConversationId,
     createConversation,
+    moveConversation, mergeProjectChats,
     selectConversation,
     updateConversation,
     deleteConversation,
@@ -56,44 +89,76 @@ const AppShell = ({ children, className = "" }) => {
   const [deletingConversation, setDeletingConversation] = useState(null);
   const [savingAction, setSavingAction] = useState(false);
 
-  const filteredConversations = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const savedConversations = historyConversationIds
-      .map((id) => conversations.find((conversation) => conversation.id === id))
-      .filter(Boolean);
-    const guestConversations = conversations.filter(
-      (conversation) =>
-        conversation.source === "guest" &&
-        conversation.isArchived === showArchived,
-    );
-    return [...guestConversations, ...savedConversations].filter(
-      ({ title }) => !query || title.toLowerCase().includes(query),
-    );
-  }, [
-    conversations,
-    historyConversationIds,
-    search,
-    showArchived,
-  ]);
+  const [pinsOpen, setPinsOpen] = useState(true);
+  const [pendingPins, setPendingPins] = useState(() => new Map());
 
-  const closeSidebar = () => setSidebarOpen(false);
+  const [pendingMoves, setPendingMoves] = useState(() => new Set());
+  const filteredConversations = useMemo(() => {
+    const byId = new Map(conversations.map(chat => [chat.id, chat]));
+    const saved = historyConversationIds.map(id => byId.get(id)).filter(Boolean);
+    const guests = conversations.filter(chat => chat.source === "guest");
+    return visibleChats([...guests, ...saved], showArchived, pendingMoves, "");
+  }, [conversations, historyConversationIds, pendingMoves, showArchived]);
+
+  const { pinned, recent } = useMemo(
+    () => showArchived ? { pinned: [], recent: filteredConversations }
+      : groupChats(filteredConversations, pendingPins),
+    [filteredConversations, pendingPins, showArchived],
+  );
+
+  const closeSidebar = () => {
+    setActionMenuId(null);
+    setSidebarOpen(false);
+  };
+
+  const toggleSidebar = () => {
+    setActionMenuId(null);
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem("nexora-sidebar-collapsed", String(!collapsed));
+    } catch {
+      // The current view still works when browser storage is unavailable.
+    }
+  };
+
+  const handleSidebarKey = event => {
+    if (event.key !== "Escape" || !actionMenuId) return;
+    const trigger = event.currentTarget.querySelector(
+      '.conversation-row__actions[aria-expanded="true"], .project-actions[aria-expanded="true"]',
+    );
+    setActionMenuId(null);
+    trigger?.focus();
+  };
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
     const timeout = window.setTimeout(() => {
       void loadConversationHistory({
-        search: search.trim(),
+        reusePending: true,
+        search: "",
         isArchived: showArchived,
         page: 1,
       });
-    }, 250);
+    }, 0);
     return () => window.clearTimeout(timeout);
-  }, [isAuthenticated, loadConversationHistory, search, showArchived]);
+  }, [isAuthenticated, loadConversationHistory, showArchived]);
 
-  const startConversation = async () => {
+  useEffect(() => {
+    const shortcut = event => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      if (!editingConversation && !deletingConversation && !confirmingLogout &&
+          !document.querySelector('dialog[open], [role="dialog"]')) setSearchOpen(true);
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [editingConversation, deletingConversation, confirmingLogout]);
+
+  const startConversation = async projectId => {
     setCreatingConversation(true);
     try {
-      await createConversation();
+      await createConversation({ projectId });
+      setShowArchived(false);
       closeSidebar();
       navigate("/chat");
     } catch (error) {
@@ -144,25 +209,236 @@ const AppShell = ({ children, className = "" }) => {
     }
   };
 
-  const toggleConversationSetting = async (conversation, field) => {
-    const nextValue = !conversation[field];
+  const moveChat = async conversation => {
+    const { id } = conversation;
+    if (pendingMoves.has(id)) return;
+    const isArchived = !conversation.isArchived;
+    setActionMenuId(null);
+    setPendingMoves(previous => new Set(previous).add(id));
+    try {
+      const { closedActive } = await updateConversation(id, { isArchived });
+      if (closedActive) {
+        closeSidebar();
+        navigate("/chat");
+      }
+      notify({ title: isArchived ? "Chat archived" : "Chat unarchived", tone: "success" });
+    } catch (error) {
+      notify({
+        title: "Operation failed",
+        message: getErrorMessage(error, "Please try again."),
+        tone: "error",
+      });
+    } finally {
+      setPendingMoves(previous => {
+        const next = new Set(previous);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const togglePin = async conversation => {
+    const nextValue = !conversation.isPinned;
+    if (pendingPins.has(conversation.id)) return;
+    if (nextValue) setPinsOpen(true);
+    setPendingPins(previous => new Map(previous).set(conversation.id, {
+      isPinned: nextValue, pinnedAt: nextValue ? new Date() : null,
+    }));
     setActionMenuId(null);
     try {
-      await updateConversation(conversation.id, { [field]: nextValue });
+      await updateConversation(conversation.id, { isPinned: nextValue });
     } catch (error) {
       notify({
         title: "Conversation could not be updated",
         message: getErrorMessage(error, "Please try again."),
         tone: "error",
       });
+    } finally {
+      setPendingPins(previous => {
+        const next = new Map(previous);
+        next.delete(conversation.id);
+        return next;
+      });
     }
   };
 
+  const relocate = async (chat, target) => {
+    try {
+      const result = await moveConversation(chat.id, target.projectId);
+      if (!result) return;
+      notify({
+        title: "Moved to " + target.name,
+        action: async () => {
+          try {
+            await result.undo();
+            notify({ title: "Move undone" });
+          } catch {
+            notify({ title: "Could not undo this move", tone: "error" });
+          }
+        },
+      });
+    } catch (error) {
+      notify({ title: "Conversation move failed", tone: "error",
+        message: getErrorMessage(error, "Your chat stayed in its previous location.") });
+    }
+  };
+
+  const moveOption = (chat, menu = false) => isAuthenticated && chat.source === "persistent" && (
+    <button type="button" role={menu ? "menuitem" : undefined} disabled={chat.moving}
+      onClick={() => { setActionMenuId(null); setRelocating(chat); }}>
+      <FolderInput size={14} aria-hidden="true" /> Move to Project
+    </button>
+  );
+
+  const renderConversation = (conversation) => (
+    <div className="conversation-row" key={conversation.id}>
+      <ChatActivator chat={conversation}
+        aria-current={
+          conversation.id === activeConversationId ? "page" : undefined
+        }
+        className={`conversation-list__item ${
+          conversation.id === activeConversationId
+            ? "conversation-list__item--active"
+            : ""
+        }`}
+        onClick={() => openConversation(conversation.id)}
+        title={conversation.title}
+        type="button"
+      >
+        {conversation.isPinned && <Pin aria-hidden="true" size={13} />}
+        <span>{conversation.title}</span>
+      </ChatActivator>
+      <button
+        aria-expanded={actionMenuId === (conversation.menuKey || conversation.id)}
+        aria-label={`Actions for ${conversation.title}`}
+        className="conversation-row__actions"
+        disabled={conversation.pinning || conversation.moving}
+        aria-busy={Boolean(conversation.pinning)}
+        onClick={() =>
+          setActionMenuId((current) =>
+            current === (conversation.menuKey || conversation.id) ? null : conversation.menuKey || conversation.id,
+          )
+        }
+        type="button"
+      >
+        {conversation.pinning ? (
+          <LoaderCircle aria-label="Updating pin" className="spin" size={15} />
+        ) : <MoreHorizontal aria-hidden="true" size={17} />}
+      </button>
+      {actionMenuId === (conversation.menuKey || conversation.id) ? (
+        <div className="conversation-action-menu" role="menu">
+          {isAuthenticated && conversation.source === "persistent" && (
+            <button role="menuitem" type="button" onClick={() => {
+              setActionMenuId(null);
+              setSharing(conversation.id);
+            }}>
+              <Share2 size={14} aria-hidden="true" /> Share Chat
+            </button>
+          )}
+          <button
+            onClick={() => beginRename(conversation)}
+            role="menuitem"
+            type="button"
+          >
+            <Pencil aria-hidden="true" size={14} />
+            Rename
+          </button>
+          {conversation.projectId && <button type="button" role="menuitem" disabled={conversation.moving}
+            onClick={async () => {
+              setActionMenuId(null);
+              const excluded = !conversation.excludedFromProjectMemory;
+              try {
+                await api.patch(projectPath(conversation.projectId) + "/memory", {
+                  changes: [{ id: conversation.id, excluded }],
+                });
+                mergeProjectChats([{ id: conversation.id, excludedFromProjectMemory: excluded }]);
+                notify({ title: excluded ? "Excluded from project memory" : "Included in project memory" });
+              } catch {
+                notify({ title: "Could not update project memory", tone: "error" });
+              }
+            }}>
+            {conversation.excludedFromProjectMemory ? "Include in project memory" : "Exclude from project memory"}
+          </button>}
+          {moveOption(conversation, true)}
+          <button
+            onClick={() =>
+              void togglePin(conversation)
+            }
+            role="menuitem"
+            type="button"
+          >
+            <Pin aria-hidden="true" size={14} />
+            {conversation.isPinned ? "Unpin Chat" : "Pin Chat"}
+          </button>
+          <button
+            onClick={() =>
+              void moveChat(conversation)
+            }
+            role="menuitem"
+            type="button"
+          >
+            <Archive aria-hidden="true" size={14} />
+            Archive Chat
+          </button>
+          <button
+            onClick={() => { setActionMenuId(null); setExporting(conversation); }}
+            role="menuitem" type="button"
+          >
+            <Download aria-hidden="true" size={14} /> Export Chat
+          </button>
+          <button
+            className="conversation-action-menu__danger"
+            onClick={() => {
+              setDeletingConversation(conversation);
+              setActionMenuId(null);
+            }}
+            role="menuitem"
+            type="button"
+          >
+            <Trash2 aria-hidden="true" size={14} />
+            Delete
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const renderArchived = (conversation, sidebar = false) => (
+    <article key={conversation.id} className="archive-entry">
+      {sidebar === true && conversation.source === "persistent"
+        ? <ChatActivator chat={conversation} className="archive-drag" onClick={() => setRelocating(conversation)}>
+            {conversation.title}
+          </ChatActivator>
+        : <strong>{conversation.title}</strong>}
+      <small>{conversation.archivedAt
+        ? "Archived " + new Date(conversation.archivedAt).toLocaleDateString(undefined, { dateStyle: "medium" })
+        : "Archive date unavailable"}</small>
+      <div>
+        <button type="button" onClick={() => void moveChat(conversation)}>
+          <ArchiveRestore size={14} aria-hidden="true" /> Unarchive
+        </button>
+        {moveOption(conversation)}
+        <button type="button" onClick={() => setExporting(conversation)}>
+          <Download size={14} aria-hidden="true" /> Export Chat
+        </button>
+        {isAuthenticated && conversation.source === "persistent" && (
+          <button type="button" onClick={() => setSharing(conversation.id)}>
+            <Share2 size={14} aria-hidden="true" /> Share Chat
+          </button>
+        )}
+        <button type="button" onClick={() => setDeletingConversation(conversation)}>
+          <Trash2 size={13} aria-hidden="true" /> Delete
+        </button>
+      </div>
+    </article>
+  );
+
   const confirmDelete = async () => {
-    if (!deletingConversation) return;
+    if (!deletingConversation || savingAction) return;
     setSavingAction(true);
     try {
       await deleteConversation(deletingConversation.id);
+      window.dispatchEvent(new Event("shares-changed"));
       notify({
         title: "Conversation deleted",
         message: "The conversation and its messages have been removed.",
@@ -172,7 +448,7 @@ const AppShell = ({ children, className = "" }) => {
       setActionMenuId(null);
     } catch (error) {
       notify({
-        title: "Delete failed",
+        title: "Operation failed",
         message: getErrorMessage(error, "Please try again."),
         tone: "error",
       });
@@ -183,7 +459,7 @@ const AppShell = ({ children, className = "" }) => {
 
   const loadMoreConversations = () => {
     void loadConversationHistory({
-      search: search.trim(),
+      search: "",
       isArchived: showArchived,
       page: historyPagination.page + 1,
       append: true,
@@ -192,7 +468,7 @@ const AppShell = ({ children, className = "" }) => {
 
   const retryHistory = () => {
     void loadConversationHistory({
-      search: search.trim(),
+      search: "",
       isArchived: showArchived,
       page: 1,
     });
@@ -226,7 +502,7 @@ const AppShell = ({ children, className = "" }) => {
   };
 
   return (
-    <div className={`app-shell ${className}`.trim()}>
+    <div className={`app-shell ${collapsed ? "app-shell--compact" : ""} ${className}`.trim()}>
       {sidebarOpen ? (
         <button
           aria-label="Close navigation"
@@ -235,9 +511,13 @@ const AppShell = ({ children, className = "" }) => {
           type="button"
         />
       ) : null}
-      <aside className={`app-sidebar ${sidebarOpen ? "app-sidebar--open" : ""}`}>
+      <aside onKeyDown={handleSidebarKey} className={`app-sidebar ${sidebarOpen ? "app-sidebar--open" : ""}`}>
         <div className="app-sidebar__brand">
-          <BrandLogo />
+          <BrandLogo linkTo="/chat" onClick={() => { setShowArchived(false); closeSidebar(); }} />
+          <button className="sidebar-toggle" type="button" aria-label={toggleLabel}
+            title={toggleLabel} aria-expanded={!collapsed} onClick={toggleSidebar}>
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
           <button
             aria-label="Close navigation"
             className="icon-button sidebar-close"
@@ -248,34 +528,11 @@ const AppShell = ({ children, className = "" }) => {
           </button>
         </div>
 
-        <nav aria-label="Main navigation" className="sidebar-nav">
-          <NavLink
-            className={({ isActive }) =>
-              `sidebar-link ${isActive ? "sidebar-link--active" : ""}`
-            }
-            onClick={closeSidebar}
-            to="/chat"
-          >
-            <MessageSquareText aria-hidden="true" size={18} />
-            <span>Workspace</span>
-          </NavLink>
-          {isAuthenticated ? (
-            <NavLink
-              className={({ isActive }) =>
-                `sidebar-link ${isActive ? "sidebar-link--active" : ""}`
-              }
-              onClick={closeSidebar}
-              to="/settings"
-            >
-              <Settings2 aria-hidden="true" size={18} />
-              <span>Account settings</span>
-            </NavLink>
-          ) : null}
-        </nav>
-
         <button
           className="sidebar-new-chat"
-          onClick={startConversation}
+          aria-label={creatingConversation ? "Creating chat" : "New chat"}
+          title="New chat"
+          onClick={() => startConversation()}
           disabled={creatingConversation}
           type="button"
         >
@@ -284,44 +541,62 @@ const AppShell = ({ children, className = "" }) => {
           ) : (
             <Plus aria-hidden="true" size={17} />
           )}
-          {creatingConversation ? "Creating…" : "New conversation"}
+          <span>{creatingConversation ? "Creating..." : "New chat"}</span>
         </button>
 
-        <label className="conversation-search">
+        <button type="button" className="conversation-search" aria-haspopup="dialog"
+          aria-label={showArchived ? "Search archived chats" : "Search chats"}
+          title={showArchived ? "Search archived chats" : "Search chats"}
+          aria-keyshortcuts="Control+k Meta+k" onClick={() => setSearchOpen(true)}>
           <Search aria-hidden="true" size={15} />
-          <input
-            aria-label="Search conversations"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search conversations"
-            type="search"
-            value={search}
-          />
-        </label>
+          <span>{showArchived ? "Search archived chats" : "Search chats"}</span>
+          <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl"} K</kbd>
+        </button>
 
-        <section
-          aria-label="Conversation history"
-          className="conversation-history"
-        >
+        <ConversationDrag onMove={relocate} closeMenu={() => setActionMenuId(null)}>
+          {pinned.length > 0 && (
+            <section className="sidebar-pins" aria-label="Pinned">
+              <button className="sidebar-section-label sidebar-pins__toggle"
+                type="button" aria-expanded={pinsOpen} aria-controls="pinned-chat-list"
+                onClick={() => setPinsOpen(open => !open)}>
+                Pinned
+                <ChevronDown aria-hidden="true" size={13} />
+              </button>
+              <div id="pinned-chat-list" hidden={!pinsOpen}>
+                <div className="conversation-list">{pinned.map(renderConversation)}</div>
+              </div>
+            </section>
+          )}
+          <ProjectSidebar key={user?.id || "guest"} closeSidebar={closeSidebar}
+            startConversation={startConversation} creating={creatingConversation}
+            pinned={pinned} renderConversation={renderConversation} menu={actionMenuId} setMenu={setActionMenuId} />
+          <Destination>
           <div className="conversation-history__heading">
             <div className="sidebar-section-label">
-              {showArchived ? "ARCHIVED" : "RECENT"}
+              {showArchived ? "Archived" : "Recent"}
             </div>
-            {isAuthenticated ? (
-              <button
+            <button
                 aria-label={showArchived ? "Show active chats" : "Show archived chats"}
                 className="conversation-filter-button"
-                onClick={() => setShowArchived((current) => !current)}
+                onClick={() => {
+                  setActionMenuId(null);
+                  setShowArchived(current => !current);
+                }}
                 type="button"
               >
-                {showArchived ? "Active" : "Archived"}
+                {showArchived ? "Recent" : "Archived"}
                 <ChevronDown
                   aria-hidden="true"
                   className={showArchived ? "conversation-filter-button__icon--open" : ""}
                   size={13}
                 />
               </button>
-            ) : null}
           </div>
+          {pendingMoves.size > 0 && (
+            <p className="conversation-empty conversation-empty--loading" role="status">
+              <LoaderCircle className="spin" size={14} aria-hidden="true" /> Updating chats...
+            </p>
+          )}
           {historyLoading && !filteredConversations.length ? (
             <p className="conversation-empty conversation-empty--loading">
               <LoaderCircle aria-hidden="true" className="spin" size={14} />
@@ -337,119 +612,58 @@ const AppShell = ({ children, className = "" }) => {
               </button>
             </div>
           ) : null}
-          {filteredConversations.length ? (
+          {recent.length ? (
             <div className="conversation-list">
-              {filteredConversations.map((conversation) => (
-                <div className="conversation-row" key={conversation.id}>
-                  <button
-                    aria-current={
-                      conversation.id === activeConversationId ? "page" : undefined
-                    }
-                    className={`conversation-list__item ${
-                      conversation.id === activeConversationId
-                        ? "conversation-list__item--active"
-                        : ""
-                    }`}
-                    onClick={() => openConversation(conversation.id)}
-                    title={conversation.title}
-                    type="button"
-                  >
-                    {conversation.isPinned ? (
-                      <Pin aria-hidden="true" size={14} />
-                    ) : (
-                      <MessageSquareText aria-hidden="true" size={15} />
-                    )}
-                    <span>{conversation.title}</span>
-                  </button>
-                  <button
-                    aria-expanded={actionMenuId === conversation.id}
-                    aria-label={`Actions for ${conversation.title}`}
-                    className="conversation-row__actions"
-                    onClick={() =>
-                      setActionMenuId((current) =>
-                        current === conversation.id ? null : conversation.id,
-                      )
-                    }
-                    type="button"
-                  >
-                    <MoreHorizontal aria-hidden="true" size={17} />
-                  </button>
-                  {actionMenuId === conversation.id ? (
-                    <div className="conversation-action-menu" role="menu">
-                      <button
-                        onClick={() => beginRename(conversation)}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Pencil aria-hidden="true" size={14} />
-                        Rename
-                      </button>
-                      <button
-                        onClick={() =>
-                          void toggleConversationSetting(conversation, "isPinned")
-                        }
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Pin aria-hidden="true" size={14} />
-                        {conversation.isPinned ? "Unpin" : "Pin"}
-                      </button>
-                      <button
-                        onClick={() =>
-                          void toggleConversationSetting(conversation, "isArchived")
-                        }
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Archive aria-hidden="true" size={14} />
-                        {conversation.isArchived ? "Unarchive" : "Archive"}
-                      </button>
-                      <button
-                        className="conversation-action-menu__danger"
-                        onClick={() => {
-                          setDeletingConversation(conversation);
-                          setActionMenuId(null);
-                        }}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Trash2 aria-hidden="true" size={14} />
-                        Delete
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+              {recent.map(showArchived ? chat => renderArchived(chat, true) : renderConversation)}
             </div>
           ) : (
             <p className="conversation-empty">
-              {historyLoading
+              {historyLoading || pendingMoves.size || historyError
                 ? ""
-                : search
-                ? "No matching conversations."
+                : pinned.length
+                ? "No recent chats"
                 : showArchived
-                  ? "Archived conversations will appear here."
-                  : "Your conversations will appear here."}
+                  ? "No archived chats"
+                  : "No recent chats"}
             </p>
           )}
-          {historyPagination.hasNextPage ? (
+          {isAuthenticated && historyPagination.hasNextPage ? (
             <button
               className="conversation-load-more"
-              disabled={historyLoading}
+              disabled={historyLoading || pendingMoves.size > 0}
               onClick={loadMoreConversations}
               type="button"
             >
               {historyLoading ? "Loading…" : "Load more"}
             </button>
           ) : null}
-        </section>
+          </Destination>
+        </ConversationDrag>
 
-        <div className="sidebar-lower">
+        <footer className="sidebar-footer">
           <div className="sidebar-version">
-            <span className="sidebar-version__mark">N</span>
+            <span className="sidebar-version__mark" aria-hidden="true">N</span>
             <span>Nexora AI</span>
           </div>
-        </div>
+          <NavLink
+            aria-label="Saved Messages"
+            className="sidebar-footer__action"
+            onClick={closeSidebar}
+            to={isAuthenticated ? "/saved" : "/saved/temporary"}
+          >
+            <Bookmark aria-hidden="true" size={18} />
+          </NavLink>
+          {isAuthenticated ? (
+            <NavLink
+              aria-label="Settings"
+              className="sidebar-footer__action"
+              onClick={closeSidebar}
+              to="/settings"
+            >
+              <Settings aria-hidden="true" size={18} />
+            </NavLink>
+          ) : null}
+        </footer>
       </aside>
 
       <section className="app-main">
@@ -464,9 +678,9 @@ const AppShell = ({ children, className = "" }) => {
             >
               <AlignLeft aria-hidden="true" size={19} />
             </button>
-            <div className="app-topbar__brand-mobile">
-              <BrandLogo />
-            </div>
+            {chatTitle ? <h1 className="chat-title" title={chatTitle}>{chatTitle}</h1> : (
+              <div className="app-topbar__brand-mobile"><BrandLogo /></div>
+            )}
           </div>
           <div className="app-topbar__actions">
             {!isAuthenticated ? (
@@ -479,7 +693,8 @@ const AppShell = ({ children, className = "" }) => {
                 </Link>
               </div>
             ) : null}
-            <ThemeToggle />
+            {chatAction}
+            {!isAuthenticated && !chatAction && <ThemeToggle />}
             {isAuthenticated && user ? (
               <ProfileMenu
                 onLogout={() => setConfirmingLogout(true)}
@@ -488,9 +703,44 @@ const AppShell = ({ children, className = "" }) => {
             ) : null}
           </div>
         </header>
-        {children}
+        {typeof children === "function"
+          ? children({
+              requestSignOut: () => setConfirmingLogout(true),
+              openProjectSearch: () => setSearchOpen(true),
+              renderArchived, startConversation, creatingConversation,
+            })
+          : children}
       </section>
 
+      {relocating && isAuthenticated && conversations.some(chat => chat.id === relocating.id) && (
+        <MoveDialog chat={relocating} onClose={() => setRelocating(null)} onMove={relocate} />
+      )}
+      <Deferred inline>
+        {sharing && isAuthenticated && conversations.some(chat => chat.id === sharing) && (
+          <ShareDialog conversationId={sharing} selection={exportSelections.current.get(sharing)}
+            onClose={() => setSharing(null)} />
+        )}
+        {exporting && conversations.some(chat => chat.id === exporting.id) && (
+          <ExportDialog chat={exporting} selection={exportSelections.current.get(exporting.id)}
+            onClose={() => setExporting(null)} />
+        )}
+        {searchFile && isAuthenticated && <SearchFile target={searchFile} onClose={() => setSearchFile(null)} />}
+        {searchOpen && (
+          <ChatSearch key={user?.id || "guest"} authenticated={isAuthenticated}
+            currentProject={projectId} onFile={target => {
+              setSearchOpen(false);
+              closeSidebar();
+              setSearchFile(target);
+            }}
+            archived={showArchived} onClose={() => setSearchOpen(false)}
+            onOpen={archived => {
+              setSearchOpen(false);
+              setShowArchived(archived);
+              closeSidebar();
+              navigate("/chat");
+            }} />
+        )}
+      </Deferred>
       <Modal
         description="You can return to your workspace as a guest at any time."
         onClose={() => setConfirmingLogout(false)}
@@ -504,7 +754,7 @@ const AppShell = ({ children, className = "" }) => {
           >
             Stay signed in
           </Button>
-          <Button loading={loggingOut} onClick={signOut} variant="danger">
+          <Button className="auth-signout" loading={loggingOut} onClick={signOut} variant="danger">
             Sign out
           </Button>
         </div>
@@ -543,13 +793,14 @@ const AppShell = ({ children, className = "" }) => {
         </form>
       </Modal>
       <Modal
-        description="This permanently removes the conversation and all of its messages."
-        onClose={() => setDeletingConversation(null)}
+        description={'Permanently delete "' + deletingConversation?.title + '" and all its messages? This cannot be undone.'}
+        onClose={() => { if (!savingAction) setDeletingConversation(null); }}
         open={Boolean(deletingConversation)}
         title="Delete conversation?"
       >
         <div className="modal__actions">
           <Button
+            disabled={savingAction}
             onClick={() => setDeletingConversation(null)}
             variant="secondary"
           >

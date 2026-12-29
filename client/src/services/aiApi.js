@@ -37,7 +37,13 @@ const getContextBytes = (messages) =>
     0,
   );
 
-const consumeEventStream = async (path, payload, { signal, onEvent } = {}) => {
+const consumeEventStream = async (path, payload, { signal, onEvent, files } = {}) => {
+  if (files?.length) {
+    const form = new FormData();
+    form.append("payload", JSON.stringify(payload));
+    for (const file of files) form.append("files", file);
+    payload = form;
+  }
   const stream = await postEventStream(path, payload, {
     signal,
     timeout: AI_STREAM_TIMEOUT_MS,
@@ -92,7 +98,8 @@ const consumeEventStream = async (path, payload, { signal, onEvent } = {}) => {
   }
 };
 
-export const buildGuestContext = (history, content, selectedReference) => {
+export const buildGuestContext = (history, content, selectedReference, files = []) => {
+  if (!content.trim() && !files.length) return null;
   const currentReference = selectedReference
     ? normalizeSelectedReference(selectedReference)
     : null;
@@ -187,11 +194,11 @@ export const aiApi = {
     return data.data;
   },
 
-  streamGuestChat(messages, { signal, onEvent } = {}) {
+  streamGuestChat(messages, { signal, onEvent, files, action, requestId } = {}) {
     return consumeEventStream(
       "/ai/guest/chat/stream",
-      { messages },
-      { signal, onEvent },
+      { messages, ...(requestId && { requestId }), ...(["edit", "regenerate"].includes(action) && { action }) },
+      { signal, onEvent, files },
     );
   },
 
@@ -212,11 +219,11 @@ export const aiApi = {
     return data.data;
   },
 
-  streamAuthenticatedChat(input, { signal, onEvent } = {}) {
+  streamAuthenticatedChat(input, { signal, onEvent, files } = {}) {
     return consumeEventStream(
       "/ai/chat/stream",
       input,
-      { signal, onEvent },
+      { signal, onEvent, files },
     );
   },
 };

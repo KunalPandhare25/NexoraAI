@@ -1,3 +1,4 @@
+import { recordLocalLimit } from "../services/aiUsage.js";
 import { rateLimit } from "express-rate-limit";
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -6,7 +7,13 @@ const rateLimitMessage = {
   message: "Too many AI requests. Please try again later.",
 };
 
+function reject(req, res) {
+  recordLocalLimit(req);
+  res.status(429).json(rateLimitMessage);
+}
+
 export const guestAiRateLimit = rateLimit({
+  handler: reject,
   windowMs: WINDOW_MS,
   limit: 5,
   standardHeaders: true,
@@ -15,6 +22,7 @@ export const guestAiRateLimit = rateLimit({
 });
 
 export const authenticatedAiRateLimit = rateLimit({
+  handler: reject,
   windowMs: WINDOW_MS,
   limit: 20,
   standardHeaders: true,
@@ -38,6 +46,8 @@ export const createGlobalAiUsageLimit = ({
     }
 
     if (requestCount >= limit) {
+      _request.security?.("rate_limit");
+      recordLocalLimit(_request);
       return response.status(429).json({
         status: "error",
         message: "AI usage capacity is temporarily exhausted.",

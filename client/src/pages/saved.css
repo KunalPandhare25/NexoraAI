@@ -1,0 +1,63 @@
+.saved-page { padding-bottom: 40px; overflow-wrap: anywhere; }
+.saved-page .settings-heading a { font-size: var(--type-control); color: var(--brand-ink); }
+.saved-filters, .saved-card header, .saved-card footer, .saved-page nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.saved-filters { margin: 20px 0; }
+.saved-page :is(input, select, textarea) {
+  font: inherit;
+  font-size: var(--type-body);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  min-width: 0;
+}
+.saved-filters input { flex: 1 1 245px; }
+.saved-filters select { flex: 1 0 auto; }
+.saved-page textarea { display: block; width: 100%; min-height: 84px; resize: vertical; }
+.saved-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: clamp(12px, 3vw, 22px);
+  margin-bottom: 14px;
+  font-size: var(--type-body);
+  line-height: 1.6;
+}
+.saved-card header, .saved-page nav { font-size: var(--type-meta); color: var(--brand-ink); }
+.saved-card time { margin-left: auto; color: var(--text-muted); }
+.saved-page button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: 5px 7px;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: var(--type-control);
+  cursor: pointer;
+}
+.saved-page button:disabled { opacity: .55; cursor: default; }
+.saved-page button:hover:enabled { background: var(--brand-soft); }
+.saved-page :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.saved-card > h2 { margin: 6px 0; }
+.saved-card > h2 button {
+  color: var(--text-strong);
+  text-align: left;
+  font-size: 17px;
+  max-width: 100%;
+  padding: 0;
+}
+.saved-preview { max-height: 14rem; overflow: auto; margin-bottom: 14px; }
+.saved-preview > p, .saved-note { white-space: pre-wrap; margin: 0; }
+.saved-note { background: var(--brand-soft); border-radius: var(--radius-sm); padding: 10px 14px; }
+.saved-card footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 14px; }
+.saved-page nav { justify-content: center; }

@@ -5,6 +5,7 @@
   "description": "Node.js and Express API for Nexora AI",
   "main": "src/server.js",
   "scripts": {
+    "admin:promote": "node scripts/promote-admin.js",
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "test": "node --test"
@@ -18,6 +19,7 @@
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
+    "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
@@ -25,9 +27,14 @@
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.6",
-    "morgan": "^1.12.1"
+    "morgan": "^1.12.1",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^6.5.438",
+    "saxes": "^6.0.0",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
+    "mingo": "^7.2.8",
     "nodemon": "^3.1.11"
   }
 }

@@ -2,6 +2,8 @@
 
 ## Objectives
 
+> Historical planning notes. Early phase numbers and hosting alternatives below predate the current roadmap. See the [changelog](../CHANGELOG.md), [local acceptance report](testing/integration-report.md) and [proposed AWS architecture](deployment/aws-plan.md) for current scope.
+
 - Build a professional, distinctive web experience with a React-based interface.
 - Keep the client and API modular so future capabilities can be developed independently.
 - Prepare for secure use of MongoDB Atlas and the Google Gemini API without exposing credentials to the browser.
@@ -14,7 +16,7 @@
 | Frontend | React, JavaScript, Vite |
 | Backend | Node.js, Express.js, ES modules |
 | Database | MongoDB Atlas, accessed through Mongoose |
-| AI integration | Google Gemini Developer API via `@google/genai`; stable `gemini-3.6-flash` model |
+| AI integration | Google Gemini Developer API via `@google/genai`; configurable model, default `gemini-3.6-flash` |
 | Deployment | AWS and Vercel |
 
 MongoDB and Gemini integrations are implemented. Deployment remains unconfigured.
@@ -52,3 +54,24 @@ text retention, regeneration, version navigation and clearing on refresh.
 Branch and version selections reset on reload. The recovery did not migrate
 historical records. Authenticated browser use, real database reload and live
 Gemini generation remain unverified.
+
+## Phase 10 document and image analysis
+
+Implemented multipart uploads on the guest and authenticated streaming routes.
+The composer supports selection, drag and drop, previews, removal, processing
+feedback and a Gemini privacy notice. PDF, PNG, JPEG and WebP use inline
+SDK parts. Text, CSV, Markdown and supported source files use UTF-8 text parts.
+The configured Flash-Lite model accepts text, PDF and image inputs.
+
+Uploads are memory-only and limited to three files, 5 MiB each and 10 MiB
+combined. Requests have size, duration, concurrency and rate limits. File names,
+types, signatures and encoding are checked server-side. The authenticated
+message stores metadata only. Further file analysis requires reattachment.
+The existing version-selection field is now accepted by the streaming router.
+
+Verification passed 55 server and 22 client tests using mocks, including mixed
+uploads, invalid files, size limits, removal, privacy, metadata, cancellation,
+resource cleanup and provider failure. The production build passed with a
+main bundle size warning. Two lint warnings prompted final React changes
+that were not rerun. No live provider, database or browser upload test was run.
+See the [README](../README.md) for configuration and remaining limits.

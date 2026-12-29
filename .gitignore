@@ -25,3 +25,34 @@ coverage/
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Development caches
+.vite/
+.cache/
+.eslintcache
+
+# Testing artifacts
+playwright-report/
+test-results/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Container archives
+*.tar
+*.tar.gz
+
+# Local database dumps
+dump/
+*.bson
+
+# Local testing reports
+/server/backend-sample.json
+/server/comparison-*.json
+
+# Local browser profiles and cloud configuration
+/.memory-browser/
+/.aws/

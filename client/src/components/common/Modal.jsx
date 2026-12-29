@@ -1,24 +1,30 @@
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 const Modal = ({ open, title, description, onClose, children }) => {
   const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return undefined;
 
     const previousFocus = document.activeElement;
     const closeOnEscape = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
     };
 
     document.addEventListener("keydown", closeOnEscape);
-    dialogRef.current?.focus();
+    // Respect an auto-focused field, such as the conversation title.
+    if (!dialogRef.current?.contains(previousFocus)) dialogRef.current?.focus();
     return () => {
       document.removeEventListener("keydown", closeOnEscape);
-      previousFocus?.focus?.();
+      if (previousFocus?.isConnected) previousFocus.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

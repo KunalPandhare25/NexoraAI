@@ -13,10 +13,10 @@ export function ToastProvider({ children }) {
   }, []);
 
   const notify = useCallback(
-    ({ title, message, tone = "success" }) => {
+    ({ title, message, tone = "success", action }) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      setToasts((current) => [...current, { id, title, message, tone }]);
-      timers.current.set(id, window.setTimeout(() => dismiss(id), 4500));
+      setToasts((current) => [...current, { id, title, message, tone, action }]);
+      timers.current.set(id, window.setTimeout(() => dismiss(id), action ? 8500 : 4500));
     },
     [dismiss],
   );

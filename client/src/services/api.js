@@ -75,7 +75,7 @@ export const postEventStream = async (
   const send = async (retried = false) => {
     const headers = {
       Accept: "text/event-stream",
-      "Content-Type": "application/json",
+      ...(payload instanceof FormData ? {} : { "Content-Type": "application/json" }),
     };
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
@@ -86,7 +86,7 @@ export const postEventStream = async (
         method: "POST",
         credentials: "include",
         headers,
-        body: JSON.stringify(payload),
+        body: payload instanceof FormData ? payload : JSON.stringify(payload),
         signal: controller.signal,
       });
     } catch (error) {

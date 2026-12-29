@@ -4,8 +4,19 @@ const resourcePath = (conversationId) =>
   `/conversations/${encodeURIComponent(conversationId)}`;
 
 export const conversationApi = {
-  async list(params) {
-    const { data } = await api.get("/conversations", { params });
+  async search(payload, signal) {
+    const { data } = await api.post("/conversations/search", payload, { signal });
+    return data.data;
+  },
+
+  async getMessage(conversationId, messageId, signal) {
+    const path = resourcePath(conversationId) + "/messages/" + encodeURIComponent(messageId);
+    const { data } = await api.get(path, { signal });
+    return data.data.message;
+  },
+
+  async list(params, signal) {
+    const { data } = await api.get("/conversations", { params, signal });
     return data.data;
   },
 
@@ -14,8 +25,25 @@ export const conversationApi = {
     return data.data.conversation;
   },
 
-  async get(conversationId) {
-    const { data } = await api.get(resourcePath(conversationId));
+  async get(conversationId, signal) {
+    const { data } = await api.get(resourcePath(conversationId), { signal });
+    return data.data.conversation;
+  },
+
+  async moveProject(conversationId, projectId, previous) {
+    const { data } = await api.patch(resourcePath(conversationId) + "/project", { projectId }, {
+      headers: { "X-Previous-Project": previous ?? "general" },
+    });
+    return data.data.conversation;
+  },
+
+  async setArchived(conversationId, isArchived) {
+    const { data } = await api.patch(resourcePath(conversationId) + "/archive", { isArchived });
+    return data.data.conversation;
+  },
+
+  async setPinned(conversationId, isPinned) {
+    const { data } = await api.patch(resourcePath(conversationId) + "/pin", { isPinned });
     return data.data.conversation;
   },
 
@@ -28,10 +56,10 @@ export const conversationApi = {
     await api.delete(resourcePath(conversationId));
   },
 
-  async listMessages(conversationId, params) {
+  async listMessages(conversationId, params, signal) {
     const { data } = await api.get(
       `${resourcePath(conversationId)}/messages`,
-      { params },
+      { params, signal },
     );
     return data.data;
   },

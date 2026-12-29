@@ -1,0 +1,33 @@
+.system-health .admin-heading { justify-content: flex-start; gap: 8px; }
+.system-health .admin-heading label, .sys-pager, .sys-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.system-health .admin-heading label { margin-right: auto; font-size: var(--type-nav); }
+.system-health input { accent-color: var(--brand); width: 16px; height: 16px; }
+.system-health .admin-cards { margin-bottom: 12px; }
+.system-health .admin-cards > div { min-width: 0; overflow-wrap: anywhere; }
+.system-health small { color: var(--text-muted); font-size: var(--type-meta); }
+.system-health h2 { margin: 24px 0 10px; }
+.sys-title { margin: 26px 0 14px; justify-content: space-between; }
+.sys-title h2 { margin: 0; }
+.sys-pager button { font: inherit; font-size: var(--type-meta); padding: 7px 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); }
+.sys-pager button:enabled:hover { border-color: var(--brand); }
+.system-health .analytics-table { padding: 6px 12px; }
+.system-health .analytics-table table { font-size: var(--type-meta); }
+.system-health .analytics-table :is(td,th) { padding: 12px 9px; text-align: left; }
+.system-health .analytics-table thead { top: -6px; }
+.system-health tr:last-child td { border-bottom: none; }
+.sys-status { display: inline-flex; align-items: center; gap: 6px; text-transform: capitalize; border-radius: 16px;
+  font-weight: 550; padding: 4px 9px; color: var(--text-muted); background: var(--surface-soft); }
+.sys-status::before { content: ""; background: currentColor; width: 6px; height: 6px; border-radius: 50%; }
+.sys-operational { color: var(--success); background: var(--success-soft); }
+.sys-degraded { color: var(--warning); background: var(--warning-soft); }
+.sys-unavailable { color: var(--danger); background: var(--danger-soft); }
+.sys-notes { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(320px,100%),1fr)); gap: 14px; }
+.sys-notes > div { padding: 14px 16px; background: var(--surface); border-radius: var(--radius-md); border: 1px solid var(--line); }
+.sys-notes p { font-size: var(--type-meta); }
+.system-health .analytics-grid { margin-top: 16px; }
+@media(max-width: 760px) {
+  .system-health .admin-heading label { width: 100%; }
+  .system-health .admin-heading :is(button,select) { padding: 8px; font-size: var(--type-meta); max-width: 100%; }
+  .system-health .analytics-grid figure { padding: 12px; }
+}

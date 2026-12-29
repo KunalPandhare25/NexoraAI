@@ -50,6 +50,7 @@ export const messageIdValidator = [
 ];
 
 export const conversationListValidators = [
+  query("sidebar").optional().isIn(["true", "false"]).withMessage("Invalid sidebar filter."),
   query("search")
     .optional()
     .isString()
@@ -92,6 +93,7 @@ export const messageListValidators = [
 ];
 
 export const createConversationValidators = [
+  body("projectId").optional({ values: "null" }).isString().bail().isMongoId().withMessage("Invalid project ID."),
   body("title")
     .optional()
     .isString()

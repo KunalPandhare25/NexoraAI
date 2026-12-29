@@ -24,6 +24,7 @@ export const createCsrfProtection = (
       );
       next();
     } catch (error) {
+      if (error.statusCode === 403) request.security?.("csrf");
       next(error);
     }
   };

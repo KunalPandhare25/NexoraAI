@@ -1,0 +1,41 @@
+services:
+  fixture:
+    image: mongo:8.0.17
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    networks: [app]
+    tmpfs: [/data/db, /data/configdb]
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - |
+          try { rs.status() } catch {
+            rs.initiate({_id:"rs0", members:[{_id:0,host:"fixture:27017"}]})
+          }
+          quit(db.hello().isWritablePrimary ? 0 : 1)
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  backend:
+    env_file: !override [.env.example]
+    environment:
+      NODE_ENV: development
+      CLIENT_URL: http://127.0.0.1:8080
+      MONGODB_URI: mongodb://fixture:27017/nexora_test?replicaSet=rs0
+      JWT_ACCESS_SECRET: ${FIXTURE_SECRET:?Generate a temporary fixture secret}
+      GEMINI_API_KEY: fixture-only
+      NODE_OPTIONS: --import=/app/server/mock.mjs
+    volumes:
+      - ./docs/deployment/mock.mjs:/app/server/mock.mjs:ro
+      - ./server/tests/knowledge.test.js:/app/server/tests/knowledge.test.js:ro
+    depends_on:
+      fixture:
+        condition: service_healthy
+  frontend:
+    networks: [edge]
+networks:
+  app:
+    internal: true
+  edge: {}

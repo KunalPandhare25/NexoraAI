@@ -1,3 +1,4 @@
+import { validContextOptions } from "../services/generationMetadata.js";
 import { body } from "express-validator";
 import { SELECTED_REFERENCE_MAX_LENGTH } from "../../../shared/chatLimits.mjs";
 
@@ -40,7 +41,7 @@ export const allowOnlyAiFields = (...allowedFields) => (
   next();
 };
 
-const isAllowedGuestMessage = (message) =>
+const isAllowedGuestMessage = (message, allowEmpty) =>
   message &&
   typeof message === "object" &&
   !Array.isArray(message) &&
@@ -52,7 +53,7 @@ const isAllowedGuestMessage = (message) =>
   Object.hasOwn(message, "content") &&
   ["user", "assistant"].includes(message.role) &&
   typeof message.content === "string" &&
-  message.content.trim().length > 0 &&
+  (message.content.trim().length > 0 || allowEmpty) &&
   message.content.trim().length <= MAX_MESSAGE_LENGTH &&
   (!Object.hasOwn(message, "selectedReference") ||
     (message.role === "user" &&
@@ -65,8 +66,10 @@ export const guestChatValidators = [
       `Guest context must contain 1 to ${MAX_GUEST_MESSAGES} messages.`,
     )
     .bail()
-    .custom((messages) => {
-      if (!messages.every(isAllowedGuestMessage)) return false;
+    .custom((messages, { req }) => {
+      if (!messages.every((message, index) => isAllowedGuestMessage(
+        message, index === messages.length - 1 && Boolean(req.attachments?.length),
+      ))) return false;
       if (messages[messages.length - 1].role !== "user") return false;
       const contextBytes = messages.reduce(
         (total, message) =>
@@ -123,14 +126,15 @@ export const authenticatedStreamChatValidators = [
     .withMessage("Message content must be a string.")
     .bail()
     .trim()
-    .isLength({ min: 1, max: MAX_MESSAGE_LENGTH })
-    .withMessage(
-      `Message content must be between 1 and ${MAX_MESSAGE_LENGTH} characters.`,
-    ),
+    .isLength({ max: MAX_MESSAGE_LENGTH })
+    .withMessage("Message content is too long."),
   body("parentMessageId")
     .optional()
     .matches(/^[\da-f]{24}$/i)
     .withMessage("Invalid parent message ID."),
+  body("contextOptions").optional()
+    .custom((value, { req }) => req.body.action === "regenerate" && validContextOptions(value))
+    .withMessage("Invalid context options."),
   body("selectedResponseIds")
     .optional()
     .custom(ids => Array.isArray(ids) && ids.length <= 100 &&
@@ -144,8 +148,8 @@ export const authenticatedStreamChatValidators = [
     .optional()
     .custom(isValidSelectedReference)
     .withMessage("Selected reference must contain a message ID and valid text."),
-  body().custom((bodyValue) => {
-    if (!bodyValue.action) return Boolean(bodyValue.content);
+  body().custom((bodyValue, { req }) => {
+    if (!bodyValue.action) return Boolean(bodyValue.content || req.attachments?.length);
     if (!bodyValue.parentMessageId) return false;
     if (bodyValue.action === "edit") {
       return Boolean(bodyValue.content && bodyValue.branchId);

@@ -13,6 +13,7 @@ import {
 } from "../../../shared/conversationTitle.mjs";
 import useAuth from "../hooks/useAuth.js";
 import { getApiErrorMessage } from "../services/api.js";
+import { mergeMessages, resolveSearchHit } from "../services/chatSearch.js";
 import conversationApi from "../services/conversationApi.js";
 
 const ConversationContext = createContext(null);
@@ -55,6 +56,20 @@ const updateConversation = (conversations, conversationId, updater) =>
 export function ConversationProvider({ children }) {
   const { isAuthenticated } = useAuth();
   const [conversations, setConversations] = useState([]);
+  const [projectRevision, setProjectRevision] = useState(0);
+  const refreshProjects = useCallback(() => setProjectRevision(value => value + 1), []);
+  const mergeProjectChats = useCallback(incoming => {
+    setConversations(current => {
+      const items = new Map(current.map(item => [item.id, item]));
+      for (const chat of incoming) {
+        const existing = items.get(chat.id);
+        if (existing && new Date(existing.updatedAt) > new Date(chat.updatedAt)) continue;
+        items.set(chat.id, mergePersistentConversation(existing, chat));
+      }
+      return [...items.values()];
+    });
+  }, []);
+  const [searchTarget, setSearchTarget] = useState(null);
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [historyConversationIds, setHistoryConversationIds] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -67,13 +82,17 @@ export function ConversationProvider({ children }) {
     hasNextPage: false,
     hasPreviousPage: false,
   });
-  const historyRequestId = useRef(0);
-  const messageRequestId = useRef(0);
+  const keepComposerEmpty = useRef(false);
+  const historyRequest = useRef(null);
   const messageRequests = useRef(new Map());
   const messageLoader = useRef(null);
   const activeConversationIdRef = useRef(activeConversationId);
   const conversationsRef = useRef(conversations);
   const historyOptions = useRef({ search: "", isArchived: false });
+  const exportSelections = useRef(new Map());
+  const moveTickets = useRef(new Map());
+  const [placements, setPlacements] = useState(new Map());
+  const [projectActivity, setProjectActivity] = useState({});
 
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
@@ -83,9 +102,22 @@ export function ConversationProvider({ children }) {
     conversationsRef.current = conversations;
   }, [conversations]);
 
-  const clearPrivateConversations = useCallback(() => {
-    historyRequestId.current += 1;
+  const cancelReads = useCallback(() => {
+    historyRequest.current?.controller.abort();
+    historyRequest.current = null;
+    for (const controller of messageRequests.current.values()) controller.abort();
     messageRequests.current.clear();
+  }, []);
+  useEffect(() => cancelReads, [cancelReads]);
+
+  const clearPrivateConversations = useCallback(() => {
+    setProjectActivity({});
+    moveTickets.current.clear();
+    setPlacements(new Map());
+    exportSelections.current.clear();
+    keepComposerEmpty.current = false;
+    setSearchTarget(null);
+    cancelReads();
     setHistoryLoading(false);
     setHistoryError("");
     setHistoryConversationIds([]);
@@ -107,7 +139,7 @@ export function ConversationProvider({ children }) {
       activeConversationIdRef.current = null;
       setActiveConversationId(null);
     }
-  }, []);
+  }, [cancelReads]);
 
   useEffect(() => {
     const handleUnauthorized = () => clearPrivateConversations();
@@ -125,36 +157,38 @@ export function ConversationProvider({ children }) {
       isArchived = false,
       page = 1,
       append = false,
+      reusePending = false,
     } = {}) => {
       if (!isAuthenticated) return null;
 
       historyOptions.current = { search, isArchived };
-      const requestId = ++historyRequestId.current;
+      const key = JSON.stringify([search, isArchived, page, append]);
+      // Navigation can request the same page as a pending mutation refresh.
+      if (reusePending && historyRequest.current?.key === key) return null;
+      historyRequest.current?.controller.abort();
+      const controller = new AbortController();
+      historyRequest.current = { key, controller };
       setHistoryLoading(true);
       setHistoryError("");
 
       try {
         const result = await conversationApi.list({
+          sidebar: true,
           search,
           isArchived,
           page,
           limit: CONVERSATION_PAGE_SIZE,
-        });
-        if (requestId !== historyRequestId.current) return result;
+        }, controller.signal);
+        if (controller.signal.aborted) return null;
 
-        const incoming = result.conversations.map((conversation) =>
-          toPersistentConversation(conversation),
-        );
+        // History pages carry summaries only. Keep any loaded messages.
+        const incoming = result.conversations;
         setConversations((current) => {
           const byId = new Map(current.map((conversation) => [conversation.id, conversation]));
           incoming.forEach((conversation) => {
-            byId.set(
-              conversation.id,
-              mergePersistentConversation(
-                byId.get(conversation.id),
-                conversation,
-              ),
-            );
+            const existing = byId.get(conversation.id);
+            if (existing && new Date(existing.updatedAt) > new Date(conversation.updatedAt)) return;
+            byId.set(conversation.id, mergePersistentConversation(existing, conversation));
           });
           return [...byId.values()];
         });
@@ -168,7 +202,7 @@ export function ConversationProvider({ children }) {
 
         const firstConversation = incoming[0];
         if (
-          page === 1 &&
+          page === 1 && !isArchived && !keepComposerEmpty.current &&
           firstConversation &&
           !activeConversationIdRef.current
         ) {
@@ -178,7 +212,7 @@ export function ConversationProvider({ children }) {
         }
         return result;
       } catch (error) {
-        if (requestId === historyRequestId.current) {
+        if (!controller.signal.aborted) {
           setHistoryError(
             getApiErrorMessage(
               error,
@@ -188,13 +222,58 @@ export function ConversationProvider({ children }) {
         }
         return null;
       } finally {
-        if (requestId === historyRequestId.current) {
+        if (!controller.signal.aborted) {
+          historyRequest.current = null;
           setHistoryLoading(false);
         }
       }
     },
     [isAuthenticated],
   );
+
+  const moveConversation = useCallback(async function move(id, projectId, undoTicket) {
+    const chat = conversationsRef.current.find(item => item.id === id);
+    const latest = moveTickets.current.get(id);
+    if (undoTicket && latest !== undoTicket) throw new Error("This move is no longer current.");
+    if (!isAuthenticated || chat?.source !== "persistent" || latest?.pending) return;
+    const from = undoTicket ? undoTicket.to : chat.projectId ?? null;
+    if (from === projectId) return;
+    const ticket = { from, to: projectId, pending: true };
+    moveTickets.current.set(id, ticket);
+    setPlacements(current => new Map(current).set(id, ticket));
+    try {
+      await conversationApi.moveProject(id, projectId, from);
+      if (moveTickets.current.get(id) !== ticket) return;
+      // Only commit membership. Streaming messages and concurrent local edits stay intact.
+      setConversations(items => updateConversation(items, id, item => ({ ...item, projectId })));
+      setProjectActivity(current => {
+        const next = { ...current };
+        for (const folder of [from, projectId]) {
+          if (folder) next[folder] = (current[folder] || 0) + 1;
+        }
+        return next;
+      });
+      if (!projectId && !chat.isArchived) {
+        setHistoryConversationIds(ids => ids.includes(id) ? ids : [...ids, id]);
+      }
+      void loadConversationHistory({ ...historyOptions.current, page: 1 });
+      return undoTicket ? {} : { undo: () => move(id, from, ticket) };
+    } catch (error) {
+      if (error.response?.status === 409) {
+        refreshProjects();
+        void loadConversationHistory({ ...historyOptions.current, page: 1 });
+      }
+      throw error;
+    } finally {
+      ticket.pending = false;
+      setPlacements(current => {
+        if (current.get(id) !== ticket) return current;
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, [isAuthenticated, loadConversationHistory, refreshProjects]);
 
   const loadConversationMessages = useCallback(
     async (conversationId, { page = 1, append = false } = {}) => {
@@ -209,8 +288,8 @@ export function ConversationProvider({ children }) {
         return null;
       }
 
-      const requestId = ++messageRequestId.current;
-      messageRequests.current.set(conversationId, requestId);
+      const controller = new AbortController();
+      messageRequests.current.set(conversationId, controller);
       setConversations((current) =>
         updateConversation(current, conversationId, (item) => ({
           ...item,
@@ -223,8 +302,8 @@ export function ConversationProvider({ children }) {
         const result = await conversationApi.listMessages(conversationId, {
           page,
           limit: MESSAGE_PAGE_SIZE,
-        });
-        if (messageRequests.current.get(conversationId) !== requestId) {
+        }, controller.signal);
+        if (controller.signal.aborted) {
           return result;
         }
 
@@ -232,7 +311,7 @@ export function ConversationProvider({ children }) {
           updateConversation(current, conversationId, (item) => ({
             ...item,
             messages: append
-              ? [...item.messages, ...result.messages]
+              ? mergeMessages(item.messages, result.messages)
               : result.messages,
             messagesLoaded: true,
             loadingMessages: false,
@@ -242,7 +321,7 @@ export function ConversationProvider({ children }) {
         );
         return result;
       } catch (error) {
-        if (messageRequests.current.get(conversationId) === requestId) {
+        if (!controller.signal.aborted) {
           setConversations((current) =>
             updateConversation(current, conversationId, (item) => ({
               ...item,
@@ -256,7 +335,7 @@ export function ConversationProvider({ children }) {
         }
         return null;
       } finally {
-        if (messageRequests.current.get(conversationId) === requestId) {
+        if (!controller.signal.aborted) {
           messageRequests.current.delete(conversationId);
         }
       }
@@ -268,11 +347,20 @@ export function ConversationProvider({ children }) {
     messageLoader.current = loadConversationMessages;
   }, [loadConversationMessages]);
 
+  const detachProject = useCallback(id => {
+    setConversations(items => items.map(chat =>
+      chat.projectId === id ? { ...chat, projectId: null } : chat));
+    refreshProjects();
+    void loadConversationHistory({ ...historyOptions.current, page: 1 });
+  }, [refreshProjects, loadConversationHistory]);
+
   const createConversation = useCallback(
-    async ({ title = DEFAULT_CONVERSATION_TITLE, signal } = {}) => {
+    async ({ title = DEFAULT_CONVERSATION_TITLE, signal, projectId } = {}) => {
+      if (projectId && !isAuthenticated) throw new Error("Sign in to start a project chat.");
+      keepComposerEmpty.current = false;
       if (isAuthenticated) {
         const serverConversation = await conversationApi.create(
-          { title },
+          { title, ...(projectId && { projectId }) },
           { signal },
         );
         const conversation = toPersistentConversation(serverConversation, {
@@ -284,13 +372,14 @@ export function ConversationProvider({ children }) {
           return [conversation, ...filtered];
         });
         setHistoryConversationIds((current) =>
-          historyOptions.current.search ||
+          projectId || historyOptions.current.search ||
           historyOptions.current.isArchived
             ? current
             : [conversation.id, ...current.filter((id) => id !== conversation.id)],
         );
         activeConversationIdRef.current = conversation.id;
         setActiveConversationId(conversation.id);
+        if (projectId) refreshProjects();
         return conversation;
       }
 
@@ -300,7 +389,9 @@ export function ConversationProvider({ children }) {
         title,
         titleSource: "default",
         isPinned: false,
+        pinnedAt: null,
         isArchived: false,
+        archivedAt: null,
         createdAt: now,
         updatedAt: now,
         lastMessageAt: now,
@@ -316,10 +407,38 @@ export function ConversationProvider({ children }) {
       setActiveConversationId(conversation.id);
       return conversation;
     },
-    [isAuthenticated],
+    [isAuthenticated, refreshProjects],
   );
 
+  const openSearchResult = useCallback(async (id, messageId, signal) => {
+    const current = conversationsRef.current.find(chat => chat.id === id);
+    const guest = !isAuthenticated || current?.source === "guest";
+    const { conversation, page, target, focus } = await resolveSearchHit({
+      id, messageId, current, guest, signal,
+    });
+    signal.throwIfAborted();
+    if (!guest) {
+      messageRequests.current.get(id)?.abort();
+      messageRequests.current.delete(id);
+      setConversations(items => {
+        const existing = items.find(item => item.id === id);
+        const chat = existing || toPersistentConversation(conversation);
+        const updated = {
+          ...chat, messagesLoaded: true, loadingMessages: false, messageError: null,
+          messages: mergeMessages(page?.messages || [], target ? [target] : [], chat.messages),
+          messagePagination: page?.pagination || chat.messagePagination,
+        };
+        return existing ? updateConversation(items, id, () => updated) : [...items, updated];
+      });
+    }
+    activeConversationIdRef.current = id;
+    setActiveConversationId(id);
+    setSearchTarget(focus);
+  }, [isAuthenticated]);
+
   const selectConversation = useCallback((id) => {
+    setSearchTarget(null);
+    keepComposerEmpty.current = false;
     activeConversationIdRef.current = id;
     setActiveConversationId(id);
     const conversation = conversations.find((item) => item.id === id);
@@ -425,10 +544,10 @@ export function ConversationProvider({ children }) {
       content,
       messageId,
       conversationId,
-      { signal, selectedReference, branchId, parentMessageId } = {},
+      { signal, selectedReference, branchId, parentMessageId, attachments } = {},
     ) => {
       const text = content.trim();
-      if (!text) throw new Error("Message content is required.");
+      if (!text && !attachments?.length) throw new Error("A message or attachment is required.");
 
       const targetId = conversationId || activeConversationIdRef.current;
       let conversation = targetId
@@ -447,6 +566,7 @@ export function ConversationProvider({ children }) {
         role: "user",
         content: text,
         ...(selectedReference ? { selectedReference } : {}),
+        ...(attachments?.length ? { attachments } : {}),
         ...(branchId ? { branchId } : {}),
         ...(parentMessageId ? { parentMessageId } : {}),
         createdAt: now,
@@ -502,6 +622,16 @@ export function ConversationProvider({ children }) {
     [createConversation],
   );
 
+  const setMessageBookmark = useCallback((conversationId, messageId, bookmark) => {
+    setConversations(items => updateConversation(items, conversationId, chat => ({
+      ...chat,
+      messages: chat.messages.map(message => message.id === messageId ? {
+        ...message, bookmarkId: bookmark?.id || null,
+        ...(chat.source === "guest" && { temporaryBookmark: bookmark }),
+      } : message),
+    })));
+  }, []);
+
   const setMessageFeedback = useCallback(
     async (conversationId, messageId, feedback) => {
       const conversation = conversations.find(
@@ -526,7 +656,7 @@ export function ConversationProvider({ children }) {
         updateConversation(current, conversationId, (item) => ({
           ...item,
           messages: item.messages.map((message) =>
-            message.id === messageId ? updatedMessage : message,
+            message.id === messageId ? { ...message, feedback: updatedMessage.feedback } : message,
           ),
         })),
       );
@@ -558,6 +688,11 @@ export function ConversationProvider({ children }) {
           return {
             ...item,
             ...conversationDetails,
+            projectId: item.projectId,
+            isArchived: item.isArchived,
+            archivedAt: item.archivedAt,
+            isPinned: item.isPinned,
+            pinnedAt: item.pinnedAt,
             ...manualTitle,
             source: item.source,
             messages,
@@ -612,6 +747,63 @@ export function ConversationProvider({ children }) {
       const current = conversations.find(({ id }) => id === conversationId);
       if (!current) throw new Error("Conversation not found.");
 
+      if (Object.hasOwn(changes, "isArchived")) {
+        const { isArchived } = changes;
+        const guest = current.source === "guest";
+        if (!guest && !isAuthenticated) throw new Error("Sign in to manage saved conversations.");
+        const result = guest
+          ? { isArchived, archivedAt: isArchived ? current.archivedAt || new Date() : null,
+              isPinned: false, pinnedAt: null, updatedAt: new Date() }
+          : await conversationApi.setArchived(conversationId, isArchived);
+        setConversations(items => updateConversation(items, conversationId, item => ({
+          ...item, ...result,
+        })));
+        const closedActive = isArchived && activeConversationIdRef.current === conversationId;
+        if (closedActive) {
+          keepComposerEmpty.current = true;
+          activeConversationIdRef.current = null;
+          setActiveConversationId(null);
+        }
+        if (!guest && conversationsRef.current.some(item => item.id === conversationId)) {
+          const options = historyOptions.current;
+          const leaving = options.isArchived !== isArchived;
+          if (leaving) setHistoryConversationIds(ids => ids.filter(id => id !== conversationId));
+          // Replace the shifted boundary row without discarding earlier pages.
+          const append = leaving && historyPagination.page > 1 && !historyLoading;
+          void loadConversationHistory({
+            ...options, page: append ? historyPagination.page : 1, append,
+          });
+        }
+        if (current.projectId) refreshProjects();
+        return { ...result, closedActive };
+      }
+
+      if (Object.hasOwn(changes, "isPinned") && Object.keys(changes).length === 1) {
+        if (current.isArchived && changes.isPinned) throw new Error("Restore this chat first.");
+        const { isPinned } = changes;
+        const guest = current.source === "guest";
+        if (!guest && !isAuthenticated) throw new Error("Sign in to manage saved conversations.");
+        const options = historyOptions.current;
+        const result = guest
+          ? { isPinned, pinnedAt: isPinned ? current.pinnedAt || new Date() : null }
+          : await conversationApi.setPinned(conversationId, isPinned);
+        setConversations(items => updateConversation(items, conversationId, item => ({
+          ...item, isPinned: result.isPinned, pinnedAt: result.pinnedAt,
+          updatedAt: result.updatedAt ?? item.updatedAt,
+        })));
+        // Unpinning can move a chat past the loaded range. Refresh its
+        // boundary page so the next offset cannot skip the replacement row.
+        if (current.projectId) {
+          void loadConversationHistory({ ...options, page: 1 });
+        } else if (!guest && !isPinned && historyPagination.hasNextPage &&
+            options === historyOptions.current) {
+          void loadConversationHistory({
+            ...historyOptions.current, page: historyPagination.page, append: true,
+          });
+        }
+        return result;
+      }
+
       if (current.source === "guest") {
         const now = new Date();
         const updated = {
@@ -651,7 +843,7 @@ export function ConversationProvider({ children }) {
       });
       return serverConversation;
     },
-    [conversations, isAuthenticated, loadConversationHistory],
+    [conversations, isAuthenticated, loadConversationHistory, historyPagination, historyLoading, refreshProjects],
   );
 
   const deleteConversation = useCallback(
@@ -664,6 +856,9 @@ export function ConversationProvider({ children }) {
           throw new Error("Sign in to manage saved conversations.");
         }
         await conversationApi.remove(conversationId);
+        messageRequests.current.get(conversationId)?.abort();
+        messageRequests.current.delete(conversationId);
+        if (conversation.projectId) refreshProjects();
       }
 
       setConversations((current) =>
@@ -687,6 +882,7 @@ export function ConversationProvider({ children }) {
       conversations,
       isAuthenticated,
       loadConversationHistory,
+      refreshProjects,
     ],
   );
 
@@ -711,7 +907,7 @@ export function ConversationProvider({ children }) {
       }
 
       const messages = guestConversation.messages.filter(
-        ({ role }) => role === "user",
+        ({ role, content }) => role === "user" && content.trim(),
       );
       const totalBytes = messages.reduce(
         (total, message) =>
@@ -764,6 +960,14 @@ export function ConversationProvider({ children }) {
   );
 
   const clearConversations = useCallback(() => {
+    cancelReads();
+    setHistoryLoading(false);
+    setSearchTarget(null);
+    setProjectActivity({});
+    moveTickets.current.clear();
+    setPlacements(new Map());
+    exportSelections.current.clear();
+    keepComposerEmpty.current = false;
     activeConversationIdRef.current = null;
     setConversations([]);
     setHistoryConversationIds([]);
@@ -777,26 +981,33 @@ export function ConversationProvider({ children }) {
       hasNextPage: false,
       hasPreviousPage: false,
     });
-  }, []);
+  }, [cancelReads]);
 
   const activeMessageLoading = Boolean(activeConversation?.loadingMessages);
 
   const value = useMemo(
     () => ({
-      conversations,
-      historyConversationIds,
+      exportSelections,
+      moveConversation, placements, projectActivity,
+      projectRevision, refreshProjects, mergeProjectChats, detachProject,
+      conversations: placements.size ? conversations.map(chat => placements.has(chat.id)
+        ? { ...chat, projectId: placements.get(chat.id).to, moving: true } : chat) : conversations,
+      historyConversationIds: placements.size
+        ? [...new Set([...historyConversationIds, ...placements.keys()])] : historyConversationIds,
       historyLoading,
       historyError,
       historyPagination,
       activeConversation,
       activeConversationId,
       activeMessageLoading,
+      openSearchResult, searchTarget, setSearchTarget,
       createConversation,
       selectConversation,
       addUserMessage,
       addUserMessageLocally,
       appendLocalMessage,
       replaceLocalMessage,
+      setMessageBookmark,
       setMessageFeedback,
       updateConversation: updateConversationDetails,
       deleteConversation,
@@ -808,6 +1019,8 @@ export function ConversationProvider({ children }) {
     }),
     [
       conversations,
+      moveConversation, placements, projectActivity,
+      projectRevision, refreshProjects, mergeProjectChats, detachProject,
       historyConversationIds,
       historyLoading,
       historyError,
@@ -815,12 +1028,14 @@ export function ConversationProvider({ children }) {
       activeConversation,
       activeConversationId,
       activeMessageLoading,
+      openSearchResult, searchTarget,
       createConversation,
       selectConversation,
       addUserMessage,
       addUserMessageLocally,
       appendLocalMessage,
       replaceLocalMessage,
+      setMessageBookmark,
       setMessageFeedback,
       updateConversationDetails,
       deleteConversation,

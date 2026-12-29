@@ -1,0 +1,30 @@
+# Production topology only. Never combine with compose.test.yaml.
+services:
+  backend:
+    environment:
+      NODE_ENV: production
+      TRUSTED_PROXY_IPV4: 172.29.44.2
+    networks: !override
+      app: {}
+      outbound: {}
+  frontend:
+    ports: !override ["443:8443"]
+    networks: !override
+      app:
+        ipv4_address: 172.29.44.2
+      public: {}
+    volumes:
+      - ./client/production-listen.conf:/etc/nginx/nexora-listen.conf:ro
+      - ${NEXORA_TLS_DIR:?Set a restricted TLS directory}:/etc/nginx/tls:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8081/index.html"]
+networks:
+  app:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.44.0/28
+          ip_range: 172.29.44.8/29
+  outbound: {}
+  public:
+    enable_ipv6: true

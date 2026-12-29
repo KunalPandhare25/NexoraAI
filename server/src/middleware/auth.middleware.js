@@ -28,6 +28,7 @@ export const requireRole = (...roles) => (request, _response, next) => {
   }
 
   if (!roles.includes(request.authUser.role)) {
+    if (roles.includes("admin")) request.security?.("admin_denied");
     const error = new Error("You do not have permission to access this resource.");
     error.statusCode = 403;
     return next(error);

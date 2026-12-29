@@ -106,7 +106,8 @@ const CodeBlock = ({ code, language = "" }) => {
             margin: 0,
             padding: "14px 16px",
             background: "transparent",
-            fontSize: "12px",
+            fontSize: "var(--type-code)",
+            fontFamily: "var(--font-mono)",
             lineHeight: 1.65,
           }}
           language={grammar}

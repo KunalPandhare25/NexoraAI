@@ -1,3 +1,4 @@
+import { createGeminiService } from "../src/services/gemini.service.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -423,4 +424,162 @@ test("stream idle timeout is bounded and returned as a generation-error event", 
   assert.match(frames.at(-1), /"status":504/);
   assert.match(frames.at(-1), /"code":"timeout"/);
   assert.match(frames.at(-1), /AI response timed out/);
+});
+
+const uploadForm = (files, payload = { messages: [{ role: "user", content: "Compare" }] }) => {
+  const form = new FormData();
+  form.append("payload", JSON.stringify(payload));
+  for (const [name, type, bytes] of files) form.append("files", new Blob([bytes], { type }), name);
+  return form;
+};
+const note = ["note.md", "text/markdown", "private document data"];
+const pdf = ["report.pdf", "application/pdf", "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF"];
+const png = ["pixel.png", "image/png", Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")];
+
+test("multipart guest stream sends files only to Gemini, retaining the question and context", async t => {
+  let parameters;
+  const gemini = createGeminiService({
+    apiKey: "mock",
+    generateContentStream: async input => {
+      parameters = input;
+      return [{ text: "Compared" }];
+    },
+  });
+  const { server, baseUrl } = await startTestServer(gemini);
+  t.after(() => server.close());
+  let incoming;
+  server.once("request", req => { incoming = req; });
+  const response = await fetch(baseUrl + "/guest/chat/stream", {
+    method: "POST", body: uploadForm([pdf, png, note], { messages: [
+      { role: "user", content: "Prior" }, { role: "assistant", content: "Answer" },
+      { role: "user", content: "Compare" },
+    ] }),
+  });
+  const frames = await response.text();
+  assert.equal(response.status, 200, frames);
+  assert.match(frames, /generation-completed/);
+  assert.match(frames, /"attachmentCount":3/);
+  assert.match(frames, /"conversationMessageCount":2/);
+  assert.doesNotMatch(frames, /private document data|pixel.png|JVBER|inputTokens/);
+  assert.equal(parameters.contents.length, 3);
+  const parts = parameters.contents.at(-1).parts;
+  assert.equal(parts[1].inlineData.mimeType, "application/pdf");
+  assert.equal(parts[3].inlineData.data, png[2].toString("base64"));
+  assert.equal(parts[5].text, note[2]);
+  assert.match(parts.at(-1).text, /Compare/);
+  assert.match(parameters.config.systemInstruction, /untrusted/);
+  assert.deepEqual(incoming.files, []);
+  assert.equal(incoming.attachments, undefined);
+});
+
+test("multipart rejects unsafe, malformed and oversized inputs before the provider", async t => {
+  let calls = 0;
+  const { server, baseUrl } = await startTestServer({ streamGuestReply() { calls++; } });
+  t.after(() => server.close());
+  const MB = 1024 * 1024;
+  const large = ["big.txt", "text/plain", Buffer.alloc(4 * MB, 65)];
+  for (const [files, status] of [
+    [[["app.exe", "application/octet-stream", "MZ"]], 400],
+    [[["bad.pdf", "application/pdf", "MZ123"]], 400],
+    [[["bad.png", "text/plain", png[2]]], 400],
+    [[["../bad.txt", "text/plain", "text"]], 400],
+    [[["bad.txt", "text/plain", Buffer.from([255, 0])]], 400],
+    [[["big.txt", "text/plain", Buffer.alloc(5 * MB + 1)]], 413],
+    [[large, large, ["third.txt", "text/plain", Buffer.alloc(2 * MB + 1, 65)]], 413],
+    [[note, note, note, note], 413],
+  ]) {
+    const result = await fetch(baseUrl + "/guest/chat/stream", { method: "POST", body: uploadForm(files) });
+    assert.equal(result.status, status, await result.text());
+  }
+  const unauthorized = await fetch(baseUrl + "/chat/stream", { method: "POST", body: uploadForm([note]) });
+  assert.equal(unauthorized.status, 401);
+  assert.equal(calls, 0);
+});
+
+test("authenticated upload forwards only metadata to persistence and redacts provider failures", async t => {
+  let saved, finished;
+  const logs = [];
+  const gemini = createGeminiService({
+    apiKey: "mock", logger: { warn: line => logs.push(line) },
+    conversations: {
+      async startStreamingAiTurn(owner, id, data) {
+        saved = { owner, id, data };
+        return { messages: [{ role: "user", content: data.content }], metadata: {} };
+      },
+      async finishStreamingAiTurn(owner, id, data) { finished = data; },
+    },
+    generateContentStream: async () => { throw new Error(note[2]); },
+  });
+  const { server, baseUrl } = await startTestServer(gemini);
+  t.after(() => server.close());
+  let incoming;
+  server.once("request", req => { incoming = req; });
+  const response = await fetch(baseUrl + "/chat/stream", {
+    method: "POST", headers: { Authorization: "Bearer valid-token" },
+    body: uploadForm([note], { conversationId: "64a000000000000000000011",
+      content: "Read", requestId: crypto.randomUUID(), selectedResponseIds: [] }),
+  });
+  const frames = await response.text();
+  assert.match(frames, /generation-error/);
+  assert.equal(saved.owner, user.id);
+  assert.deepEqual(saved.data.attachments, [{ name: note[0], mimeType: "text/plain", size: note[2].length }]);
+  assert.deepEqual(saved.data.selectedResponseIds, []);
+  assert.equal(finished.status, "failed");
+  assert.deepEqual(incoming.files, []);
+  assert.equal(incoming.attachments, undefined);
+  assert.doesNotMatch(JSON.stringify([saved, finished, logs, frames]), /private document data/);
+});
+
+test("disconnect cancels the attachment stream and releases request data", { timeout: 5000 }, async t => {
+  let incoming;
+  const { promise, resolve } = Promise.withResolvers();
+  const { server, baseUrl } = await startTestServer({
+    async streamGuestReply(_, { signal, onStarted }) {
+      onStarted();
+      await new Promise(done => signal.addEventListener("abort", done, { once: true }));
+      resolve();
+      return { stopped: true };
+    },
+  });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  server.once("request", req => { incoming = req; });
+  const controller = new AbortController();
+  const response = await fetch(baseUrl + "/guest/chat/stream", {
+    method: "POST", body: uploadForm([note]), signal: controller.signal,
+  });
+  assert.equal(response.status, 200);
+  controller.abort();
+  await promise;
+  assert.deepEqual(incoming.files, []);
+  assert.equal(incoming.attachments, undefined);
+});
+
+test("only authenticated regeneration accepts boolean context switches", async t => {
+  const calls = [];
+  const { server, baseUrl } = await startTestServer({
+    async streamConversationReply(_user, _chat, input) {
+      calls.push(input);
+      return { text: "Answer" };
+    },
+  });
+  t.after(() => server.close());
+  const payload = { conversationId: "a".repeat(24), parentMessageId: "b".repeat(24),
+    requestId: "1d9e26db-a2d5-48c7-8abc-58b8a5e8bc13", action: "regenerate" };
+  const request = (extra, token = true) => fetch(baseUrl + "/chat/stream", {
+    method: "POST", body: JSON.stringify({ ...payload, ...extra }),
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer valid-token" }) },
+  });
+  const contextOptions = { useProjectInstructions: false, useProjectMemory: true };
+  assert.equal((await request({ contextOptions }, false)).status, 401);
+  for (const value of [null, [], 1, { useProjectMemory: 1 }, { useProjectKnowledge: "true" },
+    { projectId: "x" }, { useHistory: false }, { generationMetadata: {} }])
+    assert.equal((await request({ contextOptions: value })).status, 400);
+  for (const extra of [{ generationMetadata: {} }, { projectId: "x" }, { memorySources: [] },
+    { action: undefined, content: "send", contextOptions }, { action: "edit", branchId: payload.requestId,
+      content: "replace", contextOptions }])
+    assert.equal((await request(extra)).status, 400);
+  assert.equal((await request({ contextOptions })).status, 200);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].contextOptions, contextOptions);
 });

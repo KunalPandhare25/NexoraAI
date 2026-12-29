@@ -1,3 +1,5 @@
+import { drainWrites } from "./services/monitoring/drain.js";
+import { monitor } from "./services/monitoring/system.js";
 import app from "./app.js";
 import {
   connectDB,
@@ -20,6 +22,7 @@ const startServer = async () => {
   }
 
   const server = app.listen(env.port, () => {
+    monitor.start();
     console.log(`Nexora AI API listening on port ${env.port}`);
   });
 
@@ -31,6 +34,9 @@ const startServer = async () => {
     }
 
     isShuttingDown = true;
+    const stopping = Promise.resolve(monitor.stop()).catch(() => {
+      console.warn("Final monitoring sample failed.");
+    });
     console.log(`${signal} received. Shutting down gracefully.`);
 
     try {
@@ -47,6 +53,9 @@ const startServer = async () => {
       console.error("HTTP server shutdown failed.");
       process.exitCode = 1;
     }
+
+    await stopping;
+    if (!await drainWrites()) console.warn("Telemetry shutdown deadline reached.");
 
     try {
       await disconnectDB();

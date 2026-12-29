@@ -1,0 +1,37 @@
+.chat-response-actions { flex-wrap: wrap; }
+.chat-response-actions .lens-trigger[aria-expanded="true"] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.modal:has(.context-lens) { width: min(100%, 520px); max-height: 92dvh; overflow-y: auto; }
+.context-lens {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  font-size: var(--type-nav);
+  line-height: 1.45;
+  color: var(--text);
+}
+.context-lens section { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.context-lens h3 { margin: 0 0 8px; font-size: var(--type-body); font-weight: 600; color: var(--text-strong); }
+.context-lens dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 5px 12px; }
+.context-lens dt, .context-lens small { color: var(--text-muted); }
+.context-lens dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.context-lens small { display: block; font-size: var(--type-meta); margin: 5px 0; }
+.modal .context-lens p { margin: 6px 0 0; font-size: var(--type-meta); color: var(--text-muted); }
+.context-lens .project-sources { margin-top: 0; font-size: var(--type-nav); }
+.context-lens [role="alert"] { color: var(--danger); }
+.context-lens label { display: flex; align-items: center; gap: 9px; min-height: 31px; cursor: pointer; }
+.context-lens input { accent-color: var(--brand); height: 16px; width: 16px; }
+.context-lens .button { margin-top: 9px; max-width: 100%; font-size: var(--type-nav); font-weight: 500; }
+.context-lens .button span { display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: normal; }
+.context-lens button:not(.button) {
+  justify-self: start; color: var(--brand-ink); font: inherit; font-weight: 500;
+  border: none; background: none; cursor: pointer; padding: 3px 0;
+}
+.context-lens button:disabled { opacity: .6; cursor: default; }
+@media (max-width: 520px) {
+  .modal:has(.context-lens) { padding: 18px; }
+  .context-lens label { min-height: 36px; }
+}

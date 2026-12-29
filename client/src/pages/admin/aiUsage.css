@@ -1,0 +1,21 @@
+.ai-usage .admin-heading form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; min-width: 0; }
+.ai-usage .admin-heading :is(input,select,button) { max-width: 100%; min-width: 0; font-size: var(--type-meta); }
+.ai-usage .admin-heading select { max-width: min(100%, 14rem); }
+.ai-usage .admin-heading button[type=submit], .ai-usage form button:first-of-type { background: var(--brand-soft); color: var(--brand-ink); }
+.ai-usage .usage-strip { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(min(144px,100%),1fr)); margin: 14px 0; padding: 16px;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.usage-strip dd { margin-top: 5px; font-size: var(--type-section); }
+.ai-usage dt, .ai-usage dd, .ai-usage figure { overflow-wrap: anywhere; }
+.ai-usage small { display: block; font-size: var(--type-meta); color: var(--text-muted); margin-top: 4px; }
+.ai-usage .analytics-grid { margin: 20px 0 28px; }
+.ai-usage .analytics-plot { margin-top: 12px; }
+.ai-usage figure summary { margin: 6px 0 0; font-size: var(--type-meta); color: var(--brand-ink); }
+.ai-usage th button { background: transparent; border: none; font: inherit; color: inherit; cursor: pointer; padding: 4px; }
+.ai-usage th[aria-sort]:not([aria-sort=none]) { color: var(--brand-ink); }
+.ai-usage .analytics-table td:first-child { text-align: left; }
+.ai-usage .analytics-table th, .ai-usage .analytics-table td { padding: 10px 8px; }
+.ai-usage .analytics-table table { font-size: var(--type-meta); }
+@media(max-width: 420px) {
+  .ai-usage .analytics-grid figure { padding: 12px; }
+  .ai-usage .admin-heading select { flex: 1 1 42%; }
+}

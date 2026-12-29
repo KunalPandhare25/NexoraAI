@@ -1,0 +1,4555 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Nexora AI HTTP API",
+    "version": "unreleased",
+    "description": "Route inventory and top-level inputs. Consult the API guide for constraints, nested objects, status handling and stream events."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "refresh": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "nexora_refresh"
+      },
+      "csrfCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "nexora_csrf"
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token"
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Check listener and database",
+        "description": "200/503 raw application, status, environment, timestamp, uptime, database · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200/503 raw application, status, environment, timestamp, uptime, database",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "200/503 raw application, status, environment, timestamp, uptime, database"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Check API readiness",
+        "description": "200/503 same raw health object · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200/503 same raw health object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "200/503 same raw health object"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Create a regular user",
+        "description": "201 user, 409 duplicate · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "201 user, 409 duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "201 user, 409 duplicate"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fullName": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fullName",
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Start a session",
+        "description": "200 accessToken, csrfToken, user and two cookies, 401 invalid · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 accessToken, csrfToken, user and two cookies, 401 invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "200 accessToken, csrfToken, user and two cookies, 401 invalid"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/csrf": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Recover CSRF value",
+        "description": "200 csrfToken, 401 absent or expired · Access C (see API guide)",
+        "security": [
+          {
+            "refresh": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 csrfToken, 401 absent or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Rotate session",
+        "description": "200 accessToken, csrfToken, user and replacement cookies · Access R (see API guide)",
+        "security": [
+          {
+            "refresh": [],
+            "csrfCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 accessToken, csrfToken, user and replacement cookies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Revoke session and clear cookies",
+        "description": "204 empty, missing refresh cookie allowed · Access R (see API guide)",
+        "security": [
+          {
+            "refresh": [],
+            "csrfCookie": [],
+            "csrfHeader": []
+          },
+          {}
+        ],
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "204 empty, missing refresh cookie allowed"
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Read current profile",
+        "description": "200 user · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/conversations": {
+      "get": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "List chats",
+        "description": "200 conversations, pagination · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isArchived",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sidebar",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversations, pagination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Create chat",
+        "description": "201 conversation · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "201 conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}": {
+      "get": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Read chat",
+        "description": "200 conversation · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Update chat",
+        "description": "200 conversation · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "isPinned": {
+                    "type": "boolean"
+                  },
+                  "isArchived": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Delete chat and related records",
+        "description": "204 empty · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 empty"
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/project": {
+      "patch": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Move or detach chat",
+        "description": "200 conversation, 409 stale move · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "X-Previous-Project",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversation, 409 stale move",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "409": {
+            "description": "200 conversation, 409 stale move"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "projectId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/archive": {
+      "patch": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Archive or restore",
+        "description": "200 conversation · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "isArchived": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "isArchived"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/pin": {
+      "patch": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Pin or unpin",
+        "description": "200 conversation · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "isPinned": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "isPinned"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/context-options": {
+      "get": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Inspect usable project context",
+        "description": "200 projectId, files and available context settings · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 projectId, files and available context settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/conversations/import": {
+      "post": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Import guest user messages once",
+        "description": "201/200 conversation, messages, alreadyImported · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "201/200 conversation, messages, alreadyImported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "201/200 conversation, messages, alreadyImported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "guestImportId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": [
+                  "guestImportId",
+                  "title",
+                  "messages"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/search": {
+      "post": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Find chats and message matches",
+        "description": "200 results, pagination, truncated · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 results, pagination, truncated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  },
+                  "filter": {
+                    "type": "string"
+                  },
+                  "sort": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "q"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/messages": {
+      "get": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Read chronological history",
+        "description": "200 messages, pagination · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 messages, pagination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Store a user message without generation",
+        "description": "201 message, conversation · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "201 message, conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "content"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/messages/{messageId}": {
+      "get": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Open a search hit",
+        "description": "200 message · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/messages/{messageId}/feedback": {
+      "patch": {
+        "tags": [
+          "Conversations and messages"
+        ],
+        "summary": "Rate an answer or clear rating",
+        "description": "200 message · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "feedback": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "up",
+                      "down",
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "feedback"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/guest/chat": {
+      "post": {
+        "tags": [
+          "AI generation"
+        ],
+        "summary": "Generate temporary answer",
+        "description": "200 reply, model and available generationMetadata · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 reply, model and available generationMetadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": [
+                  "messages"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/guest/chat/stream": {
+      "post": {
+        "tags": [
+          "AI generation"
+        ],
+        "summary": "Stream guest answer",
+        "description": "200 SSE · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 SSE",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "messages"
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "payload",
+                  "files"
+                ],
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "description": "Serialized JSON input"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/chat": {
+      "post": {
+        "tags": [
+          "AI generation"
+        ],
+        "summary": "Generate and persist answer",
+        "description": "200 reply, model, message, conversation, alreadyCompleted · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 reply, model, message, conversation, alreadyCompleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  },
+                  "selectedReference": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "conversationId",
+                  "requestId",
+                  "content"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ai/chat/stream": {
+      "post": {
+        "tags": [
+          "AI generation"
+        ],
+        "summary": "Stream a saved turn or revision",
+        "description": "200 SSE · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 SSE",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  },
+                  "selectedReference": {
+                    "type": "object"
+                  },
+                  "action": {
+                    "type": "string"
+                  },
+                  "parentMessageId": {
+                    "type": "string"
+                  },
+                  "branchId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "selectedResponseIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "contextOptions": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "conversationId",
+                  "requestId"
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "payload",
+                  "files"
+                ],
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "description": "Serialized JSON input"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List projects",
+        "description": "200 projects, pagination · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 projects, pagination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Create a project",
+        "description": "201 project, 409 duplicate name · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "201 project, 409 duplicate name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "409": {
+            "description": "201 project, 409 duplicate name"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "icon": {
+                    "type": "string"
+                  },
+                  "color": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Inspect owned project",
+        "description": "200 project with instructions and memory flag · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 project with instructions and memory flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Edit project",
+        "description": "200 project, 409 duplicate name · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 project, 409 duplicate name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "409": {
+            "description": "200 project, 409 duplicate name"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "icon": {
+                    "type": "string"
+                  },
+                  "color": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Remove project and detach chats",
+        "description": "204 empty · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 empty"
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/conversations": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List member chats",
+        "description": "200 conversations, pagination · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isArchived",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 conversations, pagination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/search": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Search workspace content",
+        "description": "200 results, pagination, truncated · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 results, pagination, truncated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "filter": {
+                    "type": "string"
+                  },
+                  "sort": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "limit": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "q"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/instructions": {
+      "patch": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Save project preferences",
+        "description": "200 customInstructions, instructionsEnabled · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 customInstructions, instructionsEnabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "customInstructions": {
+                    "type": "string"
+                  },
+                  "instructionsEnabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/files": {
+      "post": {
+        "tags": [
+          "Project files"
+        ],
+        "summary": "Extract and index document",
+        "description": "201 file, 409 duplicate or capacity, 413 too large · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "201 file, 409 duplicate or capacity, 413 too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "409": {
+            "description": "201 file, 409 duplicate or capacity, 413 too large"
+          },
+          "413": {
+            "description": "201 file, 409 duplicate or capacity, 413 too large"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Project files"
+        ],
+        "summary": "List five files per page",
+        "description": "200 files, total, page, hasNextPage, limits · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 files, total, page, hasNextPage, limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/files/{fileId}": {
+      "get": {
+        "tags": [
+          "Project files"
+        ],
+        "summary": "Inspect file or chunk",
+        "description": "200 file with preview when available · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "chunkIndex",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 file with preview when available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Project files"
+        ],
+        "summary": "Delete file and chunks",
+        "description": "200 sourceKey · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 sourceKey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/projects/sources/status": {
+      "post": {
+        "tags": [
+          "Project files"
+        ],
+        "summary": "Check referenced files",
+        "description": "200 available · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "keys"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/memory": {
+      "patch": {
+        "tags": [
+          "Project memory"
+        ],
+        "summary": "Opt in or change exclusions",
+        "description": "200 memoryEnabled when provided, changes · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 memoryEnabled when provided, changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "memoryEnabled": {
+                    "type": "boolean"
+                  },
+                  "changes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/memory/status": {
+      "post": {
+        "tags": [
+          "Project memory"
+        ],
+        "summary": "Check saved references",
+        "description": "200 available message IDs · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 available message IDs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "references": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": [
+                  "references"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookmarks": {
+      "post": {
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "Save a message",
+        "description": "200 bookmark summary · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 bookmark summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "conversationId",
+                  "messageId"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "List saved items",
+        "description": "200 items, total, page, limit · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 items, total, page, limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/bookmarks/{id}": {
+      "get": {
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "Read one saved item",
+        "description": "200 item · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "Change private note",
+        "description": "200 bookmark summary · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 bookmark summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "note"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Bookmarks"
+        ],
+        "summary": "Remove bookmark",
+        "description": "200 true · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 true",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/shares": {
+      "get": {
+        "tags": [
+          "Conversation sharing"
+        ],
+        "summary": "List five links per page",
+        "description": "200 raw links, hasNextPage · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 raw links, hasNextPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Conversation sharing"
+        ],
+        "summary": "Publish confirmed snapshot",
+        "description": "201 raw token, 409 changed snapshot · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "201 raw token, 409 changed snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "409": {
+            "description": "201 raw token, 409 changed snapshot"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "branchId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "selectedVersions": {
+                    "type": "object"
+                  },
+                  "confirmed": {
+                    "type": "boolean"
+                  },
+                  "digest": {
+                    "type": "string"
+                  },
+                  "days": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "enum": [
+                      1,
+                      7,
+                      30,
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "conversationId",
+                  "confirmed",
+                  "digest",
+                  "days"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shares/preview": {
+      "post": {
+        "tags": [
+          "Conversation sharing"
+        ],
+        "summary": "Review selected snapshot",
+        "description": "200 raw title, messages, digest · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 raw title, messages, digest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "conversationId": {
+                    "type": "string"
+                  },
+                  "branchId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "selectedVersions": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "conversationId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/shares/{id}": {
+      "delete": {
+        "tags": [
+          "Conversation sharing"
+        ],
+        "summary": "Revoke owned link",
+        "description": "204 empty · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 empty"
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/shares/public/{token}": {
+      "get": {
+        "tags": [
+          "Conversation sharing"
+        ],
+        "summary": "Read unexpired snapshot",
+        "description": "200 raw title, createdAt, messages, 404 unavailable · Access P (see API guide)",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 raw title, createdAt, messages, 404 unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "200 raw title, createdAt, messages, 404 unavailable"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/ai/guest/insights": {
+      "post": {
+        "tags": [
+          "Insights"
+        ],
+        "summary": "Analyze temporary history",
+        "description": "200 insight · Access P (see API guide)",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 insight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": [
+                  "messages"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/insights": {
+      "get": {
+        "tags": [
+          "Insights"
+        ],
+        "summary": "Read analysis and freshness",
+        "description": "200 insight or null · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "selection",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 insight or null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Insights"
+        ],
+        "summary": "Generate or refresh analysis",
+        "description": "200 insight, 409 conflicting work · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 insight, 409 conflicting work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "409": {
+            "description": "200 insight, 409 conflicting work"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "branchId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "selectedVersions": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Insights"
+        ],
+        "summary": "Remove saved analysis",
+        "description": "204 empty · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "204 empty"
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/insights/items/{itemId}": {
+      "patch": {
+        "tags": [
+          "Insights"
+        ],
+        "summary": "Update action progress",
+        "description": "200 item · Access U (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/me": {
+      "get": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Confirm admin role",
+        "description": "200 role · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/overview": {
+      "get": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Count retained records",
+        "description": "200 collection totals · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 collection totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Search directory",
+        "description": "200 users, page, limit, matched, total, enabled, suspended · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 users, page, limit, matched, total, enabled, suspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/users/export.csv": {
+      "get": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Download filtered directory",
+        "description": "200 CSV, 422 over limit · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 CSV, 422 over limit",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "422": {
+            "description": "200 CSV, 422 over limit"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}": {
+      "get": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Inspect account and counts",
+        "description": "200 user, counts · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 user, counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/status": {
+      "patch": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Suspend or reactivate regular user",
+        "description": "200 action outcome · Access X (see API guide)",
+        "security": [
+          {
+            "bearer": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 action outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmed": {
+                    "type": "boolean"
+                  },
+                  "isActive": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "confirmed",
+                  "isActive"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/revoke-sessions": {
+      "post": {
+        "tags": [
+          "Administrator operations"
+        ],
+        "summary": "Invalidate credentials",
+        "description": "200 action outcome · Access X (see API guide)",
+        "security": [
+          {
+            "bearer": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 action outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirmed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/analytics": {
+      "get": {
+        "tags": [
+          "Platform analytics"
+        ],
+        "summary": "Compare UTC periods",
+        "description": "200 period, lifetime, current, previous, changes, daily · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 period, lifetime, current, previous, changes, daily",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/ai-analytics": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Analyze recorded attempts",
+        "description": "200 period, current, previous, daily and coverage · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audience",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 period, current, previous, daily and coverage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/ai-analytics/export.csv": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Export usage summary",
+        "description": "200 CSV · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "audience",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 CSV",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/system/health": {
+      "get": {
+        "tags": [
+          "System health"
+        ],
+        "summary": "Read latest service observations",
+        "description": "200 time, runtime, http, checks, interval · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "200 time, runtime, http, checks, interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/system/metrics": {
+      "get": {
+        "tags": [
+          "System health"
+        ],
+        "summary": "Read time-series samples",
+        "description": "200 rows and paging metadata · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 rows and paging metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/system/incidents": {
+      "get": {
+        "tags": [
+          "System health"
+        ],
+        "summary": "Read incident history",
+        "description": "200 rows and paging metadata · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 rows and paging metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/system/export.csv": {
+      "get": {
+        "tags": [
+          "System health"
+        ],
+        "summary": "Export system samples",
+        "description": "200 CSV, 422 over limit · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 CSV, 422 over limit",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "422": {
+            "description": "200 CSV, 422 over limit"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/security/overview": {
+      "get": {
+        "tags": [
+          "Security and audit"
+        ],
+        "summary": "Summarize events",
+        "description": "200 security summary · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 security summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/security/events": {
+      "get": {
+        "tags": [
+          "Security and audit"
+        ],
+        "summary": "Filter security records",
+        "description": "200 rows, page, more, filters · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 rows, page, more, filters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/security/events/{id}": {
+      "get": {
+        "tags": [
+          "Security and audit"
+        ],
+        "summary": "Read retained event",
+        "description": "200 event · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/security/export.csv": {
+      "get": {
+        "tags": [
+          "Security and audit"
+        ],
+        "summary": "Export events",
+        "description": "200 CSV, 422 over limit · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 CSV, 422 over limit",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "422": {
+            "description": "200 CSV, 422 over limit"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/audit-logs": {
+      "get": {
+        "tags": [
+          "Security and audit"
+        ],
+        "summary": "Inspect administrative actions",
+        "description": "200 rows, page, more, filters · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 rows, page, more, filters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    },
+    "/api/admin/audit-logs/export.csv": {
+      "get": {
+        "tags": [
+          "Security and audit"
+        ],
+        "summary": "Export actions",
+        "description": "200 CSV, 422 over limit · Access A (see API guide)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "200 CSV, 422 over limit",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or session required"
+          },
+          "403": {
+            "description": "Forbidden or invalid request verification"
+          },
+          "422": {
+            "description": "200 CSV, 422 over limit"
+          },
+          "default": {
+            "description": "See API guide for validation, ownership, throttling and service errors"
+          }
+        }
+      }
+    }
+  }
+}

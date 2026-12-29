@@ -47,6 +47,10 @@ class FakeUserModel {
 }
 
 class FakeRefreshSessionModel {
+  static async exists(filter) {
+    return this.records.some(row => row.userId === filter.userId && row.csrfTokenHash === filter.csrfTokenHash &&
+      row.revokedAt === null && row.expiresAt > filter.expiresAt.$gt);
+  }
   static records = [];
   static nextId = 1;
 
@@ -155,7 +159,7 @@ test("duplicate registration and incorrect or inactive login fail safely", async
       error.message === "Invalid email or password.",
   );
   await assert.rejects(
-    service.login({ email: "missing@example.com", password: "wrong-password" }),
+    service.login({ email: "missing@example.com", password: "wrong-password" }, type => assert.equal(type, "login_failed")),
     (error) =>
       error.statusCode === 401 &&
       error.message === "Invalid email or password.",
@@ -192,6 +196,32 @@ test("login issues short-lived access credentials and stores only refresh-token 
   assert.equal(Object.hasOwn(tokens.user, "passwordHash"), false);
 });
 
+test("suspension and session version changes invalidate existing credentials after reactivation", async () => {
+  const service = createService();
+  await createUser(service);
+  const credentials = { email: "user@example.com", password: "correct-horse-42" };
+  const first = await service.login(credentials);
+  const second = await service.login(credentials);
+  const user = FakeUserModel.records[0];
+  assert.equal(await service.verifyAdminCsrf(user._id, first.csrfToken), true);
+  assert.equal(await service.verifyAdminCsrf("other", first.csrfToken), false);
+  assert.equal(await service.verifyAdminCsrf(user._id, "bad"), false);
+  user.isActive = false;
+  await assert.rejects(service.authenticateAccessToken(first.accessToken), { statusCode: 401 });
+  await assert.rejects(service.rotateRefreshToken(first.session, first.refreshToken), { statusCode: 401 });
+  assert.equal(await service.verifyAdminCsrf(user._id, first.csrfToken), false);
+  user.sessionVersion = 1;
+  user.isActive = true;
+  await assert.rejects(service.authenticateAccessToken(second.accessToken), { statusCode: 401 });
+  await assert.rejects(service.rotateRefreshToken(second.session, second.refreshToken), { statusCode: 401 });
+  const next = await service.login(credentials);
+  assert.equal((await service.authenticateAccessToken(next.accessToken)).id, user._id);
+  const rotated = await service.rotateRefreshToken(next.session, next.refreshToken);
+  user.sessionVersion++;
+  await assert.rejects(service.authenticateAccessToken(rotated.accessToken), { statusCode: 401 });
+  await assert.rejects(service.rotateRefreshToken(rotated.session, rotated.refreshToken), { statusCode: 401 });
+});
+
 test("refresh rotation revokes the old token and replay revokes its token family", async () => {
   const service = createService();
   await createUser(service);
@@ -216,15 +246,17 @@ test("refresh rotation revokes the old token and replay revokes its token family
     rotated.refreshToken,
   );
 
+  const recorded = [];
   const replayedSession = await service.getRefreshSession(
     initial.refreshToken,
     initial.csrfToken,
     initial.csrfToken,
   );
   await assert.rejects(
-    service.rotateRefreshToken(replayedSession, initial.refreshToken),
+    service.rotateRefreshToken(replayedSession, initial.refreshToken, type => recorded.push(type)),
     (error) => error.statusCode === 401,
   );
+  assert.deepEqual(recorded, ["replay"]);
   assert.ok(FakeRefreshSessionModel.records.every((record) => record.revokedAt));
 });
 

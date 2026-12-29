@@ -8,6 +8,7 @@ const refreshSessionSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    sessionVersion: { type: Number, default: 0, min: 0 },
     familyId: {
       type: String,
       required: true,

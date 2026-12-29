@@ -1,0 +1,27 @@
+{
+  "phase": "9.4.5",
+  "platform": "linux/amd64",
+  "status": "blocked",
+  "files": {
+    "compose.yaml": "f8f1a93d264add075e41332e2d9f6fa3609a40081a0fddc332635b8285fdb5c6",
+    "compose.ingress.yaml": "4fc0baa5557a4d4b767bd6d0bf9d7ec8bf5012fcac659bfbeda690e789c16312",
+    "compose.release.yaml": "fc3ca3a58bcedd76bd26e610dbd8af5879c486d23d4d13f1c5152e7807c9bd51",
+    "client/production-listen.conf": "4d31f4072689b38776299034520aa2bbe0daa1f17885a4d9fd848037add9eb54"
+  },
+  "services": {
+    "frontend": {
+      "candidate": "nx944-frontend:proxy",
+      "index": "ba9a1855574b61b8a128af882afa44736ca83eff9331eb1491a425960db03e8d",
+      "manifest": "75dba25e62d03912f7aa4131ca7c6afdccaa0237efee061dc812395d57ec4808",
+      "attestation": "3dabb284596b244ddbcdeca673355353fca762cb807fcafb12b3518e759b452a",
+      "statement": "0ffd22ee708876bc26e7691cdd113d1b3d9765262469f18cf16c3ff341cf6e04"
+    },
+    "backend": {
+      "candidate": "nx944-alpine:proxy",
+      "index": "a7d9311a8f79ad094ba9c57a13c1211d57fce47a36b62f0c8bf7c85ac3875be5",
+      "manifest": "26522f0fcef3edf31e3eff2fd7b172bb29927572aed0b0e2a1975fa3dff4773e",
+      "attestation": "131205091f4e91bd4ed14b40f561f3511af2f3425e5aee227164f357d5c674b9",
+      "statement": "13c4c5593a0f402a57a16d138d4a498072811d2beaf171cfc8d72c4f196a3f81"
+    }
+  }
+}
