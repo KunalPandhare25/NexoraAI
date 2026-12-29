@@ -1,0 +1,45 @@
+name: Experimental frontend installer
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: true
+      matrix:
+        trial: [one, two]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify sources, scan, compare dependencies and test
+        run: bash .github/bun-poc/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: bun-poc-${{ matrix.trial }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bun-poc/reports/
+          if-no-files-found: error
+          retention-days: 7
+  compare:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: bun-poc-*-${{ github.run_attempt }}
+      - name: Require identical tool, dependency, package and asset evidence
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          for trial in one two; do
+            (cd "bun-poc-$trial-$ATTEMPT" && sha256sum -c reproducible.sha256)
+          done
+          diff -u "bun-poc-one-$ATTEMPT/reproducible.sha256" "bun-poc-two-$ATTEMPT/reproducible.sha256"
+          echo 'Experimental evidence only. No release or deployment approval.' >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,21 @@
+# Only use the allowlisted context assembled by .github/bun-poc/run.sh.
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS tools
+RUN apk add --no-cache 'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13' libstdc++ ca-certificates \
+    && mkdir -p /app/client && chown 65532:65532 /app/client
+COPY node bun /usr/local/bin/
+ENV HOME=/tmp BUN_INSTALL_CACHE_DIR=/tmp/bun-cache BUN_INSTALL_AUTO=disable
+WORKDIR /app/client
+USER 65532:65532
+RUN --network=none test "$(node -p 'process.version')" = v24.24.0 && test "$(bun --version)" = 1.5.0 \
+    && ! command -v npm && ! command -v npx
+
+FROM tools AS dependencies
+COPY client/package*.json ./
+RUN bun install --frozen-lockfile --ignore-scripts --registry=https://registry.npmjs.org \
+    && test ! -e bun.lock && test ! -e bun.lockb && rm -rf /tmp/bun-cache
+
+FROM dependencies AS builder
+COPY shared/ /app/shared/
+COPY client/ ./
+RUN --network=none node node_modules/oxlint/bin/oxlint
+RUN --network=none VITE_API_URL=/api node node_modules/vite/bin/vite.js build
