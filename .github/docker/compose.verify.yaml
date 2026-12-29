@@ -1,0 +1,12 @@
+services:
+  fixture:
+    image: mongo@sha256:f76c917358b2c4ca1272dd160c82a762408e4e35c8174bf0aede36e7423dbf74
+    platform: linux/amd64
+  frontend:
+    build: !reset null
+    image: nxverify/frontend:${GITHUB_SHA:?missing revision}
+    platform: linux/amd64
+  backend:
+    build: !reset null
+    image: nxverify/${VARIANT:?missing variant}:${GITHUB_SHA:?missing revision}
+    platform: linux/amd64

@@ -1,5 +1,7 @@
 # Continuous integration
 
+The separate [Docker verification pipeline](docker-ci.md) builds and tests local images on GitHub-hosted runners. It leaves the seven checks below unchanged.
+
 [Workflow](../../.github/workflows/ci.yml) · [Local testing guide](README.md) · [Project](../../README.md)
 
 CI runs on pushes to `main`, pull requests whose base is `main`, and manual dispatch. A newer run cancels an older run for the same event and ref. The jobs run in parallel on separate Ubuntu 24.04 runners. A failed matrix entry leaves the other entries running so reviewers can see independent findings.

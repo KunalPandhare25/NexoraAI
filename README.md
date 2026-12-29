@@ -179,6 +179,8 @@ The [GitHub Actions workflow](.github/workflows/ci.yml) runs on pushes to `main`
 
 See the [CI guide](docs/testing/ci.md) for local reproduction and report handling.
 
+The separate [Docker verification workflow](docs/testing/docker-ci.md) builds Linux amd64 images, tests both backend variants with synthetic services and scans runtime and build stages. It produces reports without publishing images or granting release approval.
+
 ## Engineering challenges
 
 ### Synchronizing sidebar drag and drop

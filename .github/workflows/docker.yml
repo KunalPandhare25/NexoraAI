@@ -1,0 +1,96 @@
+name: Docker verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-verify-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, smoke and scan (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare isolated builder and evidence directory
+        run: |
+          mkdir reports
+          docker version > reports/versions.txt
+          docker compose version >> reports/versions.txt
+          docker buildx version >> reports/versions.txt
+          docker buildx create --name nxverify --driver docker-container --use --bootstrap \
+            --driver-opt image=moby/buildkit@sha256:8733a13224e377fe2559853a728b8fe73f07aa810a159bfd8120b0e83750c483
+
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/nx-cache
+          key: nx-amd64-v1-${{ github.sha }}
+          restore-keys: nx-amd64-v1-
+
+      - name: Build and inspect eight local images
+        id: build
+        run: bash .github/docker/build.sh
+
+      - name: Save BuildKit layers from main only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/nx-cache
+          key: nx-amd64-v1-${{ github.sha }}
+
+      - name: Prepare locked browser and disposable database
+        id: fixtures
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          npm ci --prefix .github/browser --ignore-scripts --no-audit
+          .github/browser/node_modules/.bin/playwright install --with-deps chromium
+          docker pull --platform linux/amd64 mongo@sha256:f76c917358b2c4ca1272dd160c82a762408e4e35c8174bf0aede36e7423dbf74
+
+      - name: Smoke test Debian
+        id: debian
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bash .github/docker/smoke.sh debian
+
+      - name: Smoke test Alpine
+        id: alpine
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bash .github/docker/smoke.sh alpine
+
+      - name: Scan every available image and enforce the vulnerability gate
+        id: scan
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: bash .github/docker/scan.sh
+
+      - name: Report independent outcomes
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo '### Docker verification · linux/amd64'
+            echo 'Build: ${{ steps.build.outcome }} · Debian smoke: ${{ steps.debian.outcome }} · Alpine smoke: ${{ steps.alpine.outcome }} · Scan gate: ${{ steps.scan.outcome }}'
+            echo
+            echo 'These disposable builds have no release approval.'
+            if [[ -s reports/summary.md ]]; then cat reports/summary.md; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: docker-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 7
