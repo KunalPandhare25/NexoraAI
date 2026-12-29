@@ -2,11 +2,11 @@ ARG TARGETARCH
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /app/client
 COPY client/package.json client/package-lock.json ./
-RUN npm ci --include=dev
+RUN npm ci --include=dev --ignore-scripts
 COPY shared/ ../shared/
 COPY client/ ./
 ARG VITE_API_URL=/api
-RUN test "$VITE_API_URL" = /api && npm run build
+RUN --network=none test "$VITE_API_URL" = /api && npm run build
 
 FROM nginx:stable-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682 AS nginx-base
 

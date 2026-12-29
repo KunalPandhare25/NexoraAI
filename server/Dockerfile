@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05
 WORKDIR /app/server
 ENV NODE_ENV=production
 COPY server/package.json server/package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 # Copy the Debian runtime libraries used by Node and native canvas. Keep
 # package metadata and license notices alongside the libraries for auditing.
 RUN set -eu; mkdir -p /runtime/var/lib/dpkg/status.d; \
