@@ -199,6 +199,12 @@ flowchart LR
 
 The proposed HTTPS rehearsal would use restricted ingress and an isolated fixture on a separately approved target. Its purpose is to verify TLS, proxy behavior, stream delivery and rollback before considering real services.
 
+## Continuous integration
+
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs on pushes to `main`, pull requests targeting `main` and manual dispatch. It uses Node.js 26.13.1, locked npm installs, synthetic server fixtures and Playwright Chromium. No application secrets or live services are required.
+
+Tests, client lint and build, Gitleaks and dependency audits run independently. Empty or skipped test runs fail CI. High and critical npm advisories block the checks. Lower severities remain visible in the audit logs. JUnit reports are retained for seven days. See the [CI guide](docs/testing/ci.md) for job details, local reproduction and setup.
+
 ## Verified testing results
 
 Local checks on 29 December 2026 used Node.js 26.13.1. Counts apply to the working tree.

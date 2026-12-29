@@ -90,6 +90,11 @@ test("admin authorization, totals, refresh, themes, responsive layout and profil
   await page.locator(".admin-shell.compact").waitFor();
   for (const width of [768, 390]) {
     await page.setViewportSize({ width, height: 800 });
+    // Responsive charts update asynchronously after the viewport changes.
+    await page.waitForFunction(() => {
+      const main = document.querySelector("main");
+      return main && main.scrollWidth <= main.clientWidth;
+    });
     assert.ok(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth));
     assert.equal(await page.locator(".analytics-plot svg").count(), 6);
   }

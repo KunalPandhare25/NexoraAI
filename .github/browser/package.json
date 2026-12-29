@@ -1,0 +1,8 @@
+{
+  "name": "nexora-browser-tests",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

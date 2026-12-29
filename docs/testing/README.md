@@ -41,11 +41,11 @@ Pop-Location
 
 Use a fresh terminal for development afterward. The loopback port above is deliberately unreachable. Live integration needs a separate running replica set.
 
-The client has no npm test script. Its browser tests use createRequire to locate Playwright and may skip if missing. Install Playwright separately so the project lockfile stays unchanged. Use an existing Microsoft Edge installation for the same browser channel as the recorded run.
+The client uses Node's test runner. Its browser tests use createRequire to locate Playwright and may skip if missing. The [CI workflow](ci.md) rejects skipped tests. Use the separate locked harness below with Microsoft Edge to reproduce the historical browser environment.
 
 ```powershell
-$harness = Join-Path $env:TEMP "nexora-browser"
-npm.cmd install --prefix $harness playwright
+$harness = Join-Path $PWD ".github/browser"
+npm.cmd ci --prefix $harness --ignore-scripts
 $env:NODE_PATH = Join-Path $harness "node_modules"
 $env:BROWSER_CHANNEL = "msedge"
 Push-Location client

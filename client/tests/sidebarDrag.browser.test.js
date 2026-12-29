@@ -378,6 +378,7 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
       for (const scale of [90, 100, 110, 125, 150]) {
         await page.setViewportSize({ width: 1280, height: 850 });
         await page.locator(".sidebar-footer__action[aria-label=Settings]").click();
+        await page.getByRole("navigation", { name: "Settings categories" }).waitFor();
         if (await appearance.isVisible()) await appearance.click();
         else await select("Settings category").selectOption("appearance");
         await select("Interface scale").selectOption(String(scale));
@@ -1002,7 +1003,10 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
     assert.equal(page.url(), origin + "/saved");
     await page.getByLabel("Actions for Chat 2", { exact: true }).click();
     await page.getByRole("menuitem", { name: "Move to Project" }).click();
+    // The optimistic row can appear before the fixture records the move.
+    const movedToRecent = page.waitForResponse("**/conversations/2/project");
     await page.getByRole("dialog").getByRole("button", { name: "Recent Chats" }).click();
+    assert.ok((await movedToRecent).ok());
     await page.locator('[data-target="general"]').getByTitle("Chat 2", { exact: true }).waitFor();
     assert.deepEqual(state.moves.at(-1), ["2", null]);
 
