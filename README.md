@@ -1,41 +1,119 @@
 # Nexora AI
 
-Nexora AI is an independent, full-stack AI workspace and software engineering portfolio project. It brings conversations, reference documents and decisions into one project. A user can upload research notes, ask Gemini a question, inspect the passages used and regenerate an answer with different sources.
+[![CI](https://github.com/KunalPandhare25/NexoraAI/actions/workflows/ci.yml/badge.svg)](https://github.com/KunalPandhare25/NexoraAI/actions/workflows/ci.yml)
+![React 19](https://img.shields.io/badge/React-19-334155?logo=react)
+![Node.js 26](https://img.shields.io/badge/Node.js-26-334155?logo=nodedotjs&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-334155?logo=mongodb&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-334155?logo=docker&logoColor=white)
 
-[Run locally](#run-locally) · [Architecture](#system-architecture) · [Testing](#verified-testing-results) · [Deployment status](#current-deployment-status)
+A full-stack AI workspace for conversations, project files and decisions. Ask Gemini a question about your documents, inspect the passages selected for the answer and branch the conversation to compare alternatives.
 
-> **Private staging only.** Public production is on hold. The screenshots below use example data.
+[Gallery](#workspace-gallery) · [Quick start](#run-locally) · [Architecture](#system-architecture) · [CI pipeline](#ci-pipeline) · [Infrastructure](#docker-and-private-staging) · [Documentation](#documentation)
 
-![Nexora AI in Midnight Purple with a synthetic research conversation](docs/workspace/dark.png)
+## Verified testing results
 
-## Overview and objectives
+| Verification | Result | Evidence |
+| --- | --- | --- |
+| GitHub Actions · run #3 | **7/7 jobs passed** in 4 min 19 sec | [`62fb30f`](https://github.com/KunalPandhare25/NexoraAI/commit/62fb30fee87c4182fe350f401294a406cff78550) · 2 JUnit report artifacts |
+| Local regression · 29 Dec 2026 | **249 tests passed** · 0 failed · 0 skipped | 158 server and 91 client tests, including Playwright scenarios in Edge |
+| Local client checks | **Lint and production build passed** | [Verification guide](docs/testing/README.md) |
 
-Nexora AI tackles three practical problems in a chat application. Users need to revisit earlier decisions without losing the original conversation. They need to control which private material reaches the model. Operators need to see failures and resource usage without reading private chats.
+**Release status** · Private staging only. Continuous integration checks changes without deploying them. Real-service staging and public production remain on hold.
+
+## Workspace gallery
+
+![Midnight Purple workspace with a synthetic research conversation](docs/workspace/dark.png)
+
+| Porcelain workspace | Project files |
+| :---: | :---: |
+| ![Conversation version controls in the light theme](docs/workspace/light.png) | ![Project file library in the light theme](docs/project-workspace/files-light.png) |
+| **Context Lens · Mobile** | **Nexora Insights · Mobile** |
+| <img src="docs/project-workspace/lens-dark.png" width="195" alt="Response context and source details"> | <img src="docs/project-workspace/insights-dark.png" width="195" alt="Project insights and action items"> |
+
+Screenshots use example data. Explore the [full gallery](docs/gallery.md), [mobile workspace](docs/workspace/dark-mobile.png) and [admin console](docs/admin/final/README.md).
 
 ## Implemented features
 
-| Workflow | What you can do |
+| Area | Capabilities |
 | --- | --- |
-| Conversations | Start as a guest or sign in for saved history. Stream and stop replies, quote selections, branch an edit, regenerate an answer and switch versions. |
-| Projects | Group chats, move them with undo, set instructions, upload reference documents and opt into memory across eligible chats. Search files, passages, messages and bookmarks. |
-| Review | Inspect response metadata in Context Lens. Use Nexora Insights for summaries, decisions and action items linked to source messages. |
-| Save and share | Add private bookmark notes, export selected history as PDF, Markdown, text or JSON, or publish a revocable read-only snapshot after preview. |
-| Appearance | Switch between Midnight Purple, Porcelain and the system preference. Adjust interface scale and conversation typography. |
+| Conversations | Chat as a guest or sign in for saved history. Stream or stop replies, quote text, branch edits and switch between regenerated answers. |
+| Project knowledge | Move chats with undo, set instructions, upload files and opt into project memory. Search messages, passages, files and bookmarks. |
+| Review | Inspect sources and response metadata in Context Lens. Follow summaries, decisions and action items back to messages in Nexora Insights. |
+| Sharing and export | Keep private bookmark notes, export selected history as PDF, Markdown, text or JSON, and preview or revoke read-only snapshots. |
+| Appearance | Choose Midnight Purple, Porcelain or the system theme. Adjust interface scale and conversation typography. |
+| Administration | Review platform activity, AI usage, system health and audit logs. Suspend or restore regular accounts and revoke sessions. |
 
-| Porcelain workspace | Project Insights |
+## Run locally
+
+### 1. Clone and install
+
+Use Git, npm, Node.js **26.13.1** and a transaction-capable MongoDB deployment. Local verification used MongoDB 8.0.17 with a single-member replica set. A standalone MongoDB instance cannot run the transaction workflows.
+
+From PowerShell, skip the first two commands if already at the repository root.
+
+```powershell
+git clone https://github.com/KunalPandhare25/NexoraAI.git
+Set-Location NexoraAI
+npm.cmd ci --prefix server
+npm.cmd ci --prefix client
+if (!(Test-Path server/.env)) { Copy-Item server/.env.example server/.env }
+if (!(Test-Path client/.env)) { Copy-Item client/.env.example client/.env }
+```
+
+### 2. Configure the environment
+
+Edit the private copy of the [server template](server/.env.example). Keep both local environment files out of Git.
+
+| Server variable | Value |
 | --- | --- |
-| ![Light chat with version controls](docs/workspace/light.png) | ![Insights checklist and export options](docs/project-workspace/insights-light.png) |
+| `MONGODB_URI` | Connection string for a dedicated development database on a replica set or Atlas. Verify the database name before startup. |
+| `JWT_ACCESS_SECRET` | Replace the placeholder with a unique random secret of at least 32 bytes. Generate one with the command below. |
+| `GEMINI_API_KEY` | Supply a private key for generation or clear the placeholder and leave blank. Select an available model in `GEMINI_MODEL`. |
 
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+The [client template](client/.env.example) points to `http://localhost:5000/api`. All `VITE_` values are public. Keep credentials on the server.
+
+### 3. Start the workspace
+
+Run each command in a separate terminal at the repository root.
+
+```powershell
+npm.cmd run dev --prefix server
+```
+
+```powershell
+npm.cmd run dev --prefix client
+```
+
+Check [API health](http://localhost:5000/api/health) for a connected database, then open the [workspace](http://localhost:5173/chat). If Vite changes ports, update `CLIENT_URL` to match its origin and restart the API.
+
+With generation enabled, register an account, create a project and upload a synthetic note. Ask about a distinctive phrase, then open Context Lens to inspect the selected passages.
+
+### 4. Optional administrator access
+
+Verify ownership of an existing active account and the target database first. From the root run the interactive operator command. Confirm the displayed address by typing `PROMOTE` followed by a space and that exact address.
+
+```powershell
+$env:ADMIN_EMAIL = Read-Host "Verified account email"
+try { npm.cmd run admin:promote --prefix server }
+finally { Remove-Item Env:ADMIN_EMAIL -ErrorAction SilentlyContinue }
+```
+
+Sign in normally and visit `/admin`. Setting ADMIN_EMAIL alone never grants access. See [operator precautions](docs/admin/README.md).
 
 ## Technology stack
 
-| Layer | Tools and responsibilities |
-| --- | --- |
-| Browser | React 19, React Router, Vite, Axios, Fetch, React Markdown, Recharts and pdfmake |
-| API | Node.js, Express 5, Mongoose 9, Multer and the Google Gen AI SDK |
-| Storage | MongoDB with multi-document transactions |
-| Packaging | Docker, Compose and Nginx |
-| Verification | Node test runner, Playwright with Edge for browser scenarios, Oxlint |
+| Layer | Implementation | Responsibility |
+| --- | --- | --- |
+| Client | React 19, React Router, Vite, React Markdown | Navigation, streaming chat and response rendering |
+| API | Node.js, Express 5, Multer, Google Gen AI SDK | Authorization, file intake and Gemini requests |
+| Persistence | MongoDB, Mongoose 9 | Owner-scoped records and multi-document transactions |
+| Reporting | Recharts, pdfmake | Admin charts and browser-side PDF exports |
+| Runtime | Docker Compose, Nginx | Service isolation, static assets and API proxying |
+| Verification | Node test runner, Playwright, Oxlint, GitHub Actions | Unit and browser tests, lint and CI checks |
 
 ## System architecture
 
@@ -88,104 +166,46 @@ Message parent, branch and version fields preserve alternatives. Chunks carry ow
 
 Selected text and attachments can reach Gemini. Use synthetic material for evaluation. Source references help review an answer but do not verify its accuracy.
 
-## Administration and system monitoring
+## CI pipeline
 
-The [admin console](docs/admin/README.md) includes an overview, platform analytics, user management, AI usage, system health and security audit logs. Administrators can suspend or restore regular accounts and revoke sessions. Monitoring groups requests by route category and status, samples process and event-loop metrics, checks database responsiveness and tracks recent provider outcomes.
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs on pushes to `main`, pull requests targeting `main` and manual dispatch. Four independent groups expand into seven jobs on Ubuntu 24.04. Tests use local fixtures without live services or application secrets.
 
-## Repository structure
+| Group | Jobs | Checks and outputs |
+| --- | ---: | --- |
+| Test matrix | 2 | Server fixtures and serial client tests with Playwright Chromium. Reject empty or skipped suites and retain one JUnit report per package for seven days. |
+| Client quality | 1 | Run Oxlint, build with Vite and verify a nonempty `dist/index.html`. |
+| Dependency matrix | 3 | Audit server, client and browser harness dependencies including development packages. High and critical advisories fail the job. |
+| Secret detection | 1 | Verify the Gitleaks binary checksum, then scan Git history and tracked files with redacted output. |
 
-See the [third-party asset notices](docs/third-party-assets.md) for fonts and icons.
+See the [CI guide](docs/testing/ci.md) for local reproduction and report handling.
 
-| Path | Contents |
+## Engineering challenges
+
+### Synchronizing sidebar drag and drop
+
+An optimistic chat row could appear before the test fixture received the move request. The drag library could also intercept clicks after the overlay disappeared, making Undo unreliable. The [browser test](client/tests/sidebarDrag.browser.test.js) now waits for the drop state and click propagation, observes the matching `PATCH` response and verifies both project IDs and the resulting fixture state. Undo targets the notification for that specific move.
+
+### Preserving HTTPS and per-client quotas
+
+An extra TLS proxy caused the API to lose the original HTTPS scheme, and independent clients shared a rate limit. The revised design terminates TLS at frontend Nginx, replaces incoming forwarding headers with values from the connection and limits Express proxy trust to the frontend peer. Both checks passed in [isolated local verification](docs/deployment/proxy-security.md). The AWS rehearsal remains pending.
+
+### Bounding document context
+
+Large files compete with conversation history for prompt space. The default [server configuration](server/.env.example) limits retrieval to four results and 6,400 characters. Source locations stay attached to the selected chunks so readers can check the original passages.
+
+## Docker and private staging
+
+| Configuration | Service boundary |
 | --- | --- |
-| `client/src/` | Pages, components, context providers, API clients and styles |
-| `client/tests/` | Browser scenarios. Additional unit tests live alongside client code. |
-| `server/src/` | Express routes, controllers, middleware, services, configuration and models |
-| `server/tests/`, `server/scripts/` | Automated checks and operator utilities |
-| `shared/` | Shared rules for attachments, projects, search and snapshots |
-| `docs/` | Architecture notes, test evidence, screenshots and deployment runbooks |
-| `compose*.yaml`, `client/Dockerfile`, `server/Dockerfile` | Container builds and environment-specific Compose configurations |
+| [Base Compose](compose.yaml) | Nginx serves the client and forwards `/api` over the private network. The backend uses external services. |
+| [Local test overlay](compose.test.yaml) | A disposable MongoDB replica set and mock Gemini service support an isolated demo. Only the loopback frontend is published. |
+| [Restricted ingress overlay](compose.ingress.yaml) | Candidate HTTPS configuration with TLS at Nginx and a private backend. Verified locally for proxy behavior. |
 
-## Run locally
+Follow the [Docker runbook](docs/deployment/docker.md) for setup, smoke tests and teardown.
 
-Use Node.js **26.13.1** for the verified setup, npm, Git and a transaction-capable MongoDB deployment. Local integration used MongoDB **8.0.17** with a single-member replica set. A standalone mongod cannot run the transaction workflows. See [dependency versions and requirements](docs/architecture/stack.md).
+### AWS private staging architecture
 
-### 1. Install both packages
-
-Copy the repository's HTTPS clone URL from GitHub. Skip the first three lines if you already have the repository open at its root. Commands below use PowerShell.
-
-```powershell
-$repo = Read-Host "Repository HTTPS clone URL"
-git clone $repo NexoraAI
-Set-Location NexoraAI
-npm.cmd ci --prefix server
-npm.cmd ci --prefix client
-if (!(Test-Path server/.env)) { Copy-Item server/.env.example server/.env }
-if (!(Test-Path client/.env)) { Copy-Item client/.env.example client/.env }
-```
-
-### 2. Environment variable configuration
-
-Use a disposable replica set or a dedicated development database on Atlas. For Atlas, create a database user scoped to that database, allow your development IP and copy the driver connection URI into the **server** environment. Include the intended database name and encode special characters in credentials. The server starts monitoring after connecting, so verify the target before starting it.
-
-Edit the local copies of the [server template](server/.env.example) and [client template](client/.env.example). Keep these files out of Git.
-
-| File | Variables | Local setup |
-| --- | --- | --- |
-| server/.env | NODE_ENV, PORT, CLIENT_URL | `development`, `5000`, `http://localhost:5173` |
-| server/.env | MONGODB_URI | `<development-replica-set-uri>` |
-| server/.env | JWT_ACCESS_SECRET | `<random-signing-secret>` — unique random secret of at least 32 bytes. Replace the template placeholder. |
-| server/.env | JWT_ACCESS_EXPIRES_IN, REFRESH_TOKEN_EXPIRES_IN | `15m` and `7d` are valid examples |
-| server/.env | GEMINI_API_KEY, GEMINI_MODEL, GEMINI_REQUEST_TIMEOUT_MS | `<private-api-key>`, `<available-model>` and `60000` ms. Leave the key blank for non-generation work. |
-| client/.env | VITE_API_URL | `http://localhost:5000/api`. This value is public. |
-
-Generate a local signing secret with the following command. Save its output only in your private server environment.
-
-```powershell
-node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
-```
-
-For generation, obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/). Replace the placeholder in your local server file or leave the value empty to disable generation. Keep secrets out of all `VITE_` variables. Selected text and files can leave the local machine.
-
-### 3. Start the API and client
-
-In one terminal at the repository root run `npm.cmd run dev --prefix server`. In another run `npm.cmd run dev --prefix client`. Open [the local workspace](http://localhost:5173/chat) and check [API health](http://localhost:5000/api/health) for a connected database. If Vite picks another port, match CLIENT_URL to its exact origin and restart the API.
-
-Choose **Sign up**, register an ordinary account and sign in. Try creating a project and uploading a small synthetic text file. Ask about a distinctive phrase from the file and inspect the response sources.
-
-### 4. Optional administrator access
-
-Verify ownership of an existing active account and the target database first. From the root run the interactive operator command. Confirm the displayed address by typing `PROMOTE` followed by a space and that exact address.
-
-```powershell
-$env:ADMIN_EMAIL = Read-Host "Verified account email"
-try { npm.cmd run admin:promote --prefix server }
-finally { Remove-Item Env:ADMIN_EMAIL -ErrorAction SilentlyContinue }
-```
-
-Sign in normally and visit `/admin`. Setting ADMIN_EMAIL alone never grants access. See [operator precautions](docs/admin/README.md).
-
-
-## Docker and Docker Compose
-
-For an isolated local demo, use Docker with Linux containers and Compose 2.24.4 or newer. The test overlay supplies a disposable MongoDB replica set and mock Gemini responses. It overrides the base backend environment file. Run from the repository root in a fresh PowerShell terminal.
-
-```powershell
-$env:FIXTURE_SECRET = node -p "require('crypto').randomBytes(48).toString('hex')"
-$dc = @('-p','nx92verify','-f','compose.yaml','-f','compose.test.yaml')
-docker compose @dc config -q
-docker compose @dc up --build -d --wait
-docker compose @dc ps
-```
-
-
-Open [the local demo](http://127.0.0.1:8080). Only the loopback frontend port is published. Follow the [Docker smoke guide](docs/deployment/docker.md) for browser prerequisites. Run `docker compose @dc down` in the same terminal to remove the stack and discard the fixture data.
-
-The base `compose.yaml` uses external services. For that configuration, copy the root `.env.example` to a private `.env.docker` if absent and supply separate development values. The test overlay is for local verification only.
-
-## AWS private staging architecture
-
-The [release review](docs/deployment/final-release-plan.md) distinguishes existing isolated staging from a proposed restricted AWS rehearsal. This diagram depicts the private access pattern. It does not certify the running host configuration.
+The [release review](docs/deployment/final-release-plan.md) records isolated private staging checks. The diagram shows the intended EC2 access pattern. The live host configuration has not been reverified here.
 
 ```mermaid
 flowchart LR
@@ -197,48 +217,21 @@ flowchart LR
     end
 ```
 
-The proposed HTTPS rehearsal would use restricted ingress and an isolated fixture on a separately approved target. Its purpose is to verify TLS, proxy behavior, stream delivery and rollback before considering real services.
-
-## Continuous integration
-
-The [GitHub Actions workflow](.github/workflows/ci.yml) runs on pushes to `main`, pull requests targeting `main` and manual dispatch. It uses Node.js 26.13.1, locked npm installs, synthetic server fixtures and Playwright Chromium. No application secrets or live services are required.
-
-Tests, client lint and build, Gitleaks and dependency audits run independently. Empty or skipped test runs fail CI. High and critical npm advisories block the checks. Lower severities remain visible in the audit logs. JUnit reports are retained for seven days. See the [CI guide](docs/testing/ci.md) for job details, local reproduction and setup.
-
-## Verified testing results
-
-Local checks on 29 December 2026 used Node.js 26.13.1. Counts apply to the working tree.
-
-| Check | Passed | Failed | Skipped |
-| --- | ---: | ---: | ---: |
-| Server · `npm.cmd test` in `server/` with fixture settings | 158 | 0 | 0 |
-| Client · `node --test --test-concurrency=1` in `client/` | 91 | 0 | 0 |
-
-**249 tests passed with zero skips.** The client count includes Playwright scenarios in Microsoft Edge. Client lint and the Vite production build also passed. Follow the [verification guide](docs/testing/README.md) for isolated server variables and the Playwright/Edge harness.
-
-**Historical evidence.** The [Phase 8.2 integration report](docs/testing/integration-report.md) records 153 server and 91 client passes, 64 verified secondary indexes and seven live Gemini requests. Those results come from a separate run. This documentation pass did not repeat live integration or container verification.
-
-## Engineering challenges and implemented solutions
-
-| Challenge | Implementation |
-| --- | --- |
-| Edit a question without losing the original answer | Store branch relationships and response versions so users can revisit earlier paths. |
-| Keep large documents within a prompt budget | Rank passages by query terms and cap the selected text while retaining source locations. |
-| Limit the impact of malformed uploads | Validate formats and sizes, bound archive expansion and isolate parsing in a disposable process. |
-| Keep operational reports manageable | Aggregate request categories and limit concurrent administrative reports independently of user management. |
-
-## Current deployment status
-
-| Environment | Status |
-| --- | --- |
-| Local development | npm workflow and disposable Compose demo available |
-| Private staging | Existing isolated checks only, according to the Phase 9.4.5 review |
-| Restricted AWS HTTPS rehearsal | Planned, pending separate approval |
-| Real-service staging and public production | **On hold.** No public production endpoint is advertised. |
-
-## Future roadmap
+### Planned work
 
 - Resolve outstanding container findings and verify artifact provenance.
-- Rehearse restricted HTTPS ingress, client isolation, stream cancellation and rollback.
-- Define sustained load and recovery targets, then measure them on the intended host.
-- Review results and obtain separate authorization before real-service staging or public release.
+- Rehearse restricted HTTPS access with synthetic data on an approved AWS target. Check client isolation, streaming, cancellation and rollback.
+- Define and measure sustained load and recovery targets before reviewing readiness for real services or public release.
+
+## Documentation
+
+| Topic | Guides |
+| --- | --- |
+| Design | [System](docs/architecture/system-architecture.md) · [Database](docs/architecture/database.md) · [AI architecture](docs/architecture/ai-architecture.md) · [Dependencies](docs/architecture/stack.md) |
+| API | [Endpoint guide](docs/api/README.md) · [OpenAPI specification](docs/api/openapi.json) |
+| Project tools | [Memory](docs/PROJECT_MEMORY.md) · [Search](docs/PROJECT_SEARCH.md) · [Context Lens](docs/CONTEXT_LENS.md) · [Insights](docs/NEXORA_INSIGHTS.md) |
+| Operations | [Administration](docs/admin/README.md) · [System health](docs/admin/system-health.md) · [Audit logs](docs/admin/security-audit.md) |
+| Verification | [Local testing](docs/testing/README.md) · [CI](docs/testing/ci.md) · [Historical integration report](docs/testing/integration-report.md) · [Performance](docs/performance/README.md) |
+| Security | [Reporting policy](SECURITY.md) · [Security audit](docs/security/security-audit.md) · [Container findings](docs/security/container-findings.md) |
+| Infrastructure | [Docker](docs/deployment/docker.md) · [AWS plan](docs/deployment/aws-plan.md) · [Proxy verification](docs/deployment/proxy-security.md) · [Release review](docs/deployment/final-release-plan.md) |
+| Project | [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Third-party assets](docs/third-party-assets.md) |
