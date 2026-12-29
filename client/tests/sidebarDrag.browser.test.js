@@ -239,7 +239,7 @@ async function center(locator) {
   return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
 }
 
-test("conversation workspace, sidebar and project settings in Edge", { skip: !chromium && "Requires Playwright", timeout: 300000 }, async t => {
+test("conversation workspace, sidebar and project settings", { skip: !chromium && "Requires Playwright", timeout: 300000 }, async t => {
   const { output } = await build({ build: { write: false }, logLevel: "error",
     define: { "import.meta.env.VITE_API_URL": JSON.stringify("/api") } });
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
@@ -929,20 +929,45 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
     async function hover(target) {
       const { x, y } = await center(target);
       await mouse.move(x, y, { steps: 4 });
-      await wait(65);
+      await target.locator('xpath=ancestor::*[@data-drop="over" or @data-drop="invalid"]').waitFor();
     }
     async function release() {
       await mouse.up();
       await preview.waitFor({ state: "hidden" });
-      await wait(150);
+      // dnd-kit still captures clicks briefly after the overlay disappears.
+      // Probe propagation on the document without clicking any application control.
+      await page.waitForFunction(() => {
+        let reachedWindow = false;
+        const onClick = () => { reachedWindow = true; };
+        window.addEventListener("click", onClick);
+        document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        window.removeEventListener("click", onClick);
+        return reachedWindow;
+      });
       assert.deepEqual(state.errors, []);
       assert.equal(page.url(), origin + "/saved");
+    }
+    // An optimistic row can render before the PATCH even reaches the route handler.
+    // Observe the next response for this chat, then verify the exact transition.
+    async function expectMove(id, from, to, action) {
+      const [response] = await Promise.all([
+        page.waitForResponse(res => res.request().method() === "PATCH" &&
+          res.url() === origin + "/api/conversations/" + id + "/project"),
+        action(),
+      ]);
+      const request = response.request();
+      const transition = "Chat " + id + ": " + (from ?? "general") + " -> " + (to ?? "general");
+      assert.equal(request.headers()["x-previous-project"], from ?? "general", transition);
+      assert.equal(request.postDataJSON().projectId, to, transition);
+      assert.ok(response.ok(), transition + " returned " + response.status());
+      assert.equal(state.chats[id].projectId, to, transition);
     }
     const nested = id => page.locator('[data-target="' + id + '"] .project-nested');
     await start(1);
     await hover(folder("alpha"));
     assert.equal(await nested("alpha").count(), 0);
-    await release();
+    await expectMove("1", null, "alpha", release);
+    await page.getByText("Moved to alpha", { exact: true }).waitFor();
     assert.deepEqual(state.moves, [["1", "alpha"]]);
     await page.getByRole("button", { name: "Expand alpha" }).click();
     await nested("alpha").getByTitle("Chat 1").waitFor();
@@ -961,16 +986,20 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
     await start(1);
     await hover(folder("beta"));
     await nested("beta").waitFor();
-    await release();
+    await expectMove("1", "alpha", "beta", release);
+    await page.getByText("Moved to beta", { exact: true }).waitFor();
     await nested("beta").getByTitle("Chat 1").waitFor();
     assert.equal(await row(1).count(), 1);
     await page.getByRole("button", { name: "Undo" }).first().click();
     assert.equal(state.moves.length, 2, "stale undo must be ignored");
     await start(1);
     await hover(general);
-    await release();
+    await expectMove("1", "beta", null, release);
     assert.deepEqual(state.moves.at(-1), ["1", null]);
-    await page.getByRole("button", { name: "Undo" }).last().click();
+    const undo = page.locator(".toast").filter({ hasText: "Moved to Recent Chats" })
+      .getByRole("button", { name: "Undo" });
+    await expectMove("1", null, "beta", () => undo.click());
+    await page.getByText("Move undone", { exact: true }).waitFor();
     await nested("beta").getByTitle("Chat 1").waitFor();
     assert.deepEqual(state.moves.at(-1), ["1", "beta"]);
 
@@ -986,7 +1015,7 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
     assert.equal(await row(1).count(), 1);
     await start(0);
     await hover(folder("alpha"));
-    await release();
+    await expectMove("0", null, "alpha", release);
     assert.deepEqual(state.moves.at(-1), ["0", "alpha"]);
     await page.locator(".sidebar-pins").getByTitle("Chat 0").waitFor();
     assert.equal(await row(0).count(), 1);
@@ -998,15 +1027,14 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
     await wait(80);
     await keyboard.press("ArrowDown");
     await page.locator('[data-target="alpha"][data-drop="over"]').waitFor();
-    await keyboard.press("Enter");
+    await expectMove("2", null, "alpha", () => keyboard.press("Enter"));
+    await row(2).and(page.locator("[data-movable]")).waitFor();
     await nested("alpha").getByTitle("Chat 2").waitFor();
     assert.equal(page.url(), origin + "/saved");
     await page.getByLabel("Actions for Chat 2", { exact: true }).click();
     await page.getByRole("menuitem", { name: "Move to Project" }).click();
-    // The optimistic row can appear before the fixture records the move.
-    const movedToRecent = page.waitForResponse("**/conversations/2/project");
-    await page.getByRole("dialog").getByRole("button", { name: "Recent Chats" }).click();
-    assert.ok((await movedToRecent).ok());
+    await expectMove("2", "alpha", null, () =>
+      page.getByRole("dialog").getByRole("button", { name: "Recent Chats" }).click());
     await page.locator('[data-target="general"]').getByTitle("Chat 2", { exact: true }).waitFor();
     assert.deepEqual(state.moves.at(-1), ["2", null]);
 
@@ -1037,9 +1065,8 @@ test("conversation workspace, sidebar and project settings in Edge", { skip: !ch
     await mouse.move(location.x + 9, location.y);
     await preview.waitFor();
     await hover(folder("beta"));
-    await mouse.up();
+    await expectMove("2", null, "beta", () => mouse.up());
     await preview.waitFor({ state: "hidden" });
-    await wait(200);
     assert.deepEqual(state.moves.at(-1), ["2", "beta"]);
     state.stream.resolve();
     await page.getByText("Finished after moving").waitFor();
