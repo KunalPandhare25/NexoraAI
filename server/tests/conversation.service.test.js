@@ -267,7 +267,7 @@ test("Gemini resolves private project guidance on each owned turn, including edi
     const { config, contents } = calls.at(-1);
     assert.doesNotMatch(JSON.stringify(contents), /PRIVATE_|CLIENT_OVERRIDE/);
     const prompt = config.systemInstruction;
-    if (!marker) return assert.equal(prompt, GEMINI_SYSTEM_INSTRUCTION);
+    if (!marker) return assert.ok(prompt.startsWith(GEMINI_SYSTEM_INSTRUCTION + "\n\nCurrent date and time"));
     assert.ok(prompt.startsWith("Platform safety"));
     assert.ok(prompt.indexOf(GEMINI_SYSTEM_INSTRUCTION) > 0);
     assert.ok(prompt.indexOf(marker) > prompt.indexOf(GEMINI_SYSTEM_INSTRUCTION));
@@ -1506,7 +1506,7 @@ test("Context Lens preserves versions and one-off exclusions without overriding 
   assert.equal(second.sources, undefined);
   assert.equal(second.memorySources, undefined);
   assert.doesNotMatch(JSON.stringify(sent.at(-1)), /PRIVATE/);
-  assert.equal(sent.at(-1).config.systemInstruction, GEMINI_SYSTEM_INSTRUCTION);
+  assert.ok(sent.at(-1).config.systemInstruction.startsWith(GEMINI_SYSTEM_INSTRUCTION + "\n\nCurrent date and time"));
   assert.deepEqual([documents, memories], [1, 1]);
   assert.deepEqual(settings, { customInstructions: "PRIVATE_GUIDANCE", instructionsEnabled: true, memoryEnabled: true });
   await regen({ useProjectKnowledge: false });

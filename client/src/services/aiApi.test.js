@@ -47,6 +47,7 @@ test("interruption, caller cancellation and retry release timers and isolate gue
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.match(url, /guest\/chat\/stream$/);
     assert.deepEqual(JSON.parse(options.body), { messages: payload });
+    assert.equal(options.headers["X-Time-Zone"], Intl.DateTimeFormat().resolvedOptions().timeZone);
     attempt++;
     const body = attempt === 2
       ? new ReadableStream({ start(controller) {

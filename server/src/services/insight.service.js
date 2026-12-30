@@ -80,7 +80,7 @@ export function createInsightService({
 
   return {
     get,
-    async generate(userId, conversationId, input) {
+    async generate(userId, conversationId, input, timeZone) {
       const choice = selection(input);
       const owner = await authorize(userId, conversationId);
       const snapshot = analyzeSnapshot(await history(conversationId), choice);
@@ -97,7 +97,7 @@ export function createInsightService({
       });
       try {
         let response;
-        try { response = await ai.generateInsights(snapshot.text, { userId, requestId: lease, messages: snapshot.messages }); }
+        try { response = await ai.generateInsights(snapshot.text, { userId, requestId: lease, messages: snapshot.messages, timeZone }); }
         catch { throw new InsightError(502, "Insights generation failed. Please try again."); }
         const data = response.analysis ?? parseAnalysis(response.text, snapshot.messages);
         data.actionItems = reconcileTasks(previous?.actionItems || [], data.actionItems);

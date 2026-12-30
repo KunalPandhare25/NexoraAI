@@ -42,7 +42,7 @@ export const createAiRouter = ({
         ({ _id: String(i), role, content, status: "complete" }));
       try {
         const snapshot = analyzeSnapshot(rows, {});
-        const response = await service.generateInsights(snapshot.text, { messages: snapshot.messages });
+        const response = await service.generateInsights(snapshot.text, { messages: snapshot.messages, timeZone: req.get("X-Time-Zone") });
         const insight = response.analysis ?? parseAnalysis(response.text, snapshot.messages);
         res.json({ data: { insight: { ...insight, generatedAt: new Date() } } });
       } catch (error) {
