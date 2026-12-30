@@ -24,7 +24,7 @@ export function insightRouter(auth, service = createInsightService(), limits) {
   });
   router.post("/", limits?.authenticated || authenticatedAiRateLimit, limits?.global || globalAiUsageLimit,
     async (req, res) => {
-      const insight = await service.generate(req.authUser.id, req.params.id, req.body ?? {});
+      const insight = await service.generate(req.authUser.id, req.params.id, req.body ?? {}, req.get("X-Time-Zone"));
       res.json({ data: { insight } });
     });
   router.patch("/items/:itemId", async (req, res) => {

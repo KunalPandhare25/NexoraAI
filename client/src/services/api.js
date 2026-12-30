@@ -50,6 +50,14 @@ const waitForRequest = (promise, signal) => {
   });
 };
 
+function chatTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 export const postEventStream = async (
   path,
   payload,
@@ -75,6 +83,7 @@ export const postEventStream = async (
   const send = async (retried = false) => {
     const headers = {
       Accept: "text/event-stream",
+      "X-Time-Zone": chatTimeZone(),
       ...(payload instanceof FormData ? {} : { "Content-Type": "application/json" }),
     };
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -174,6 +183,9 @@ export const postEventStream = async (
 
 api.interceptors.request.use((config) => {
   config.headers = config.headers || {};
+  if (config.method === "post" && (config.url.startsWith("/ai/") || /^\/conversations\/[^/]+\/insights$/.test(config.url))) {
+    config.headers["X-Time-Zone"] = chatTimeZone();
+  }
 
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;

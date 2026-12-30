@@ -33,10 +33,7 @@ test("generates guest text with bounded context and SDK safety settings", async 
   assert.deepEqual(providerParameters.contents, [
     { role: "user", parts: [{ text: "Question?" }] },
   ]);
-  assert.equal(
-    providerParameters.config.systemInstruction,
-    GEMINI_SYSTEM_INSTRUCTION,
-  );
+  assert.ok(providerParameters.config.systemInstruction.startsWith(GEMINI_SYSTEM_INSTRUCTION + "\n\nCurrent date and time (UTC)"));
   assert.equal(
     providerParameters.config.maxOutputTokens,
     GEMINI_MAX_OUTPUT_TOKENS,

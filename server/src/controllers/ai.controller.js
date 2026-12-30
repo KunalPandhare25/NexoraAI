@@ -211,6 +211,7 @@ export const createAiController = (
   guestChat: async (request, response) => {
     const result = await service.generateGuestReply(
       matchedData(request, { locations: ["body"] }).messages,
+      { timeZone: request.get("X-Time-Zone") },
     );
     response.status(200).json({
       status: "success",
@@ -227,6 +228,7 @@ export const createAiController = (
       request.authUser.id,
       conversationId,
       input,
+      { timeZone: request.get("X-Time-Zone") },
     );
     response.status(200).json({
       status: "success",
@@ -243,7 +245,7 @@ export const createAiController = (
       totalTimeoutMs,
       idleTimeoutMs,
       generate: ({ signal, onDelta, onStarted }) =>
-        service.streamGuestReply(messages, { action, requestId, signal, onDelta, onStarted, attachments: request.attachments }),
+        service.streamGuestReply(messages, { timeZone: request.get("X-Time-Zone"), action, requestId, signal, onDelta, onStarted, attachments: request.attachments }),
     });
   },
 
@@ -273,7 +275,7 @@ export const createAiController = (
             ...(data.contextOptions && { contextOptions: data.contextOptions }),
             ...(data.selectedResponseIds ? { selectedResponseIds: data.selectedResponseIds } : {}),
           },
-          { signal, onDelta, onStarted, attachments: request.attachments },
+          { timeZone: request.get("X-Time-Zone"), signal, onDelta, onStarted, attachments: request.attachments },
         ),
     });
   },
