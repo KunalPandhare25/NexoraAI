@@ -1,8 +1,24 @@
-# Preliminary AWS deployment plan
+# AWS staging verification and deployment plan
 
-**Phase 9.2.2 decision — NO-GO for public deployment.** No risk acceptance has been granted. This plan authorizes no infrastructure or rollout. There is no deployed URL or verified production configuration.
+## Private staging verification
 
-## Initial private staging configuration
+**Scope** · The checks below passed on a previously deployed build. They do not establish that the latest GitHub revision was deployed or tested on EC2. Real-service staging and public production remain on hold pending [security clearance](../security/container-finalization-11-8.md) and [release approval](final-release-plan.md).
+
+| Check | Observed result |
+| --- | --- |
+| Runtime | EC2 `t3.small` in Mumbai (`ap-south-1`), Ubuntu 24.04 LTS, with Nginx, Express and a MongoDB fixture running in Docker containers. |
+| API health | HTTP 200 with the database connected. |
+| Account and preferences | Manually verified registration, login, theme switching and logout through a private SSH tunnel. |
+| Chat | Verified mock AI responses and conversation persistence. The mock supplied replies without making live Gemini requests. |
+| Workspace | Manually verified project creation, document upload, search, bookmarks and PDF export. |
+
+### Restoring SSH access
+
+The initial SSH connection failed before authentication. Using the EC2 hostname allowed the client network to reach the instance through IPv6-to-IPv4 translation. Once the host was reachable, private-key authentication succeeded and the SSH tunnel provided private browser access.
+
+## Proposed capacity test
+
+The Phase 9.2.2 plan below covers a future workload test. The earlier `t3.small` run verified functionality only. Sustained capacity remains unmeasured.
 
 Start capacity validation with one **[t3.medium](https://aws.amazon.com/ec2/instance-types/t3/)**, 2 vCPUs and 4 GiB RAM, running a patched Ubuntu LTS x86-64 image. Use the Linux amd64 application images tested locally. Start with 30 GiB encrypted gp3 storage for the OS, runtime images, bounded logs and a rollback copy. Build off-host. Confirm disk use and costs before provisioning. Keep the API and test database off public interfaces. Do not run the disposable fixture on the host.
 

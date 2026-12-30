@@ -18,7 +18,7 @@ A full-stack AI workspace for conversations, project files and decisions. Ask Ge
 | Local regression · 29 Dec 2026 | **249 tests passed** · 0 failed · 0 skipped | 158 server and 91 client tests, including Playwright scenarios in Edge |
 | Local client checks | **Lint and production build passed** | [Verification guide](docs/testing/README.md) |
 
-**Release status** · Private staging only. Continuous integration checks changes without deploying them. Real-service staging and public production remain on hold.
+**Release status** · An earlier build passed [private AWS staging checks](#aws-private-staging-architecture). CI checks the latest GitHub revision without deploying it. Real-service staging and public production remain on security hold.
 
 ## Workspace gallery
 
@@ -209,13 +209,17 @@ Follow the [Docker runbook](docs/deployment/docker.md) for setup, smoke tests an
 
 ### AWS private staging architecture
 
-The [release review](docs/deployment/final-release-plan.md) records isolated private staging checks. The diagram shows the intended EC2 access pattern. The live host configuration has not been reverified here.
+An earlier build ran on an EC2 `t3.small` in Mumbai (`ap-south-1`) with Ubuntu 24.04 LTS. Docker containers ran the Nginx frontend, Express API and MongoDB fixture. The health endpoint returned **HTTP 200** and reported a connected database.
+
+Manual browser checks over an SSH tunnel covered registration, login, chat with mock AI responses, conversation persistence, project creation, document upload, search, bookmarks, PDF export, theme switching and logout. Mock responses exercised the chat workflow without calling live Gemini.
+
+The [AWS verification notes](docs/deployment/aws-plan.md#private-staging-verification) explain how hostname resolution and IPv6-to-IPv4 translation restored SSH access. These results apply only to the previously deployed build.
 
 ```mermaid
 flowchart LR
-    Tester[Authorized tester] -->|Restricted tunnel| Web
-    subgraph Host[Private EC2 staging design]
-        Web[Loopback Nginx] -->|Private bridge| API[Express]
+    Tester[Browser] -->|SSH tunnel| Web
+    subgraph Host[Private EC2 staging]
+        Web[Nginx] --> API[Express]
         API --> DB[(Synthetic MongoDB fixture)]
         API --> Mock[Mock Gemini]
     end
