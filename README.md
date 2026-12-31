@@ -10,6 +10,33 @@ A full-stack AI workspace for conversations, project files and decisions. Ask Ge
 
 [Gallery](#workspace-gallery) · [Quick start](#run-locally) · [Architecture](#system-architecture) · [CI pipeline](#ci-pipeline) · [Infrastructure](#docker-and-private-staging) · [Documentation](#documentation)
 
+## Project Demo
+
+<table>
+  <tr>
+    <td width="40%">
+      <a href="https://youtu.be/hfbWij6sdVc">
+        <img src="https://img.youtube.com/vi/hfbWij6sdVc/maxresdefault.jpg"
+             width="320"
+             alt="Nexora AI Project Demo">
+      </a>
+    </td>
+    <td>
+      <strong>Nexora AI — Application Walkthrough</strong>
+      <p>
+        Explore AI-powered conversations, project workspaces,
+        document intelligence, secure authentication, 
+        and the dedicated admin dashboard.
+      </p>
+      <p><strong>Stack:</strong> MERN, Gemini AI, Docker & AWS</p>
+      <a href="https://youtu.be/hfbWij6sdVc">
+        <img src="https://img.shields.io/badge/Watch_Demo-YouTube-FF0000?logo=youtube&logoColor=white"
+             alt="Watch Demo on YouTube">
+      </a>
+    </td>
+  </tr>
+</table>
+
 ## Verified testing results
 
 | Verification | Result | Evidence |
